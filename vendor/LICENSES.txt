@@ -1,16 +1,16 @@
 Librerías de terceros incluidas en este sitio (alojadas aquí, sin cargar nada de redes externas).
 
-DOMPurify 3.0.6 — Apache-2.0 o MPL-2.0 — https://github.com/cure53/DOMPurify
+DOMPurify 3.2.7 — Apache-2.0 o MPL-2.0 — https://github.com/cure53/DOMPurify
 JsBarcode 3.11.6 — MIT — https://github.com/lindell/JsBarcode
 qrcodejs 1.0.0 — MIT — https://github.com/davidshimjs/qrcodejs
 html5-qrcode 2.3.8 — Apache-2.0 — https://github.com/mebjas/html5-qrcode
-xlsx (SheetJS) 0.18.5 — Apache-2.0 — https://sheetjs.com
+xlsx (SheetJS) 0.20.3 — Apache-2.0 — https://sheetjs.com
 Inter (subconjunto latino) 5.0.8 — SIL Open Font License 1.1 — https://rsms.me/inter/
 
 
-================ dompurify_pkg/LICENSE
+================ dompurify 3.2.7 (npm dompurify) /LICENSE
 DOMPurify
-Copyright 2023 Dr.-Ing. Mario Heiderich, Cure53
+Copyright 2025 Dr.-Ing. Mario Heiderich, Cure53
 
 DOMPurify is free software; you can redistribute it and/or modify it under the
 terms of either:
@@ -577,7 +577,6 @@ Exhibit B - “Incompatible With Secondary Licenses” Notice
       With Secondary Licenses”, as defined by
       the Mozilla Public License, v. 2.0.
 
-
 ================ jsbarcode-3.11.6/MIT-LICENSE.txt
 Copyright (c) 2016 Johan Lindell (johan@lindell.me)
 
@@ -900,7 +899,7 @@ DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
 FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
 OTHER DEALINGS IN THE FONT SOFTWARE.
 
-================ xlsx (SheetJS) 0.18.5 — Apache-2.0 — https://sheetjs.com
+================ xlsx (SheetJS) 0.20.3 — Apache-2.0 — https://sheetjs.com (cdn.sheetjs.com) /LICENSE
                                  Apache License
                            Version 2.0, January 2004
                         http://www.apache.org/licenses/

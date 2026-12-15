@@ -2,7 +2,7 @@
 <html lang="es">
 <head>
 <meta charset="UTF-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob:; connect-src 'self' https://script.google.com https://script.googleusercontent.com;">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob:; connect-src 'self' https://script.google.com https://script.googleusercontent.com; object-src 'none'; base-uri 'self'; form-action 'self';">
   <meta http-equiv="X-Content-Type-Options" content="nosniff">
   <meta name="referrer" content="strict-origin-when-cross-origin">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -829,9 +829,7 @@ tr.gd-pend .gd-marca,.k-card.gd-pend .gd-marca{pointer-events:auto;}
   </div>
 </div>
 <script src="config.js"></script>
-<script src="vendor/JsBarcode.all.min.js"></script>
-  <!-- QR — solo para mostrar el código de activación de la verificación en dos pasos -->
-  <script src="vendor/qrcode.js"></script>
+<!-- R4a (B7): JsBarcode (vendor/JsBarcode.all.min.js) y qrcode (vendor/qrcode.js) se cargan solo al imprimir etiquetas o mostrar el QR del 2FA -->
   <!-- Seguridad: XSS prevention via HTML sanitization -->
   <script src="vendor/purify.min.js"></script>
 </head>
@@ -1217,7 +1215,7 @@ tr.gd-pend .gd-marca,.k-card.gd-pend .gd-marca{pointer-events:auto;}
     </div>
     <!-- Búsqueda -->
     <div style="display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap;align-items:center;">
-      <input class="f-inp" id="fil-per-q" placeholder="Buscar por nombre, correo o departamento..." oninput="renderPersonas()" style="flex:1;min-width:200px;">
+      <input class="f-inp" id="fil-per-q" placeholder="Buscar por nombre, correo o departamento..." oninput="renderPersonasDeb()" style="flex:1;min-width:200px;">
       <select class="f-sel" id="fil-per-depto" onchange="renderPersonas()" style="min-width:160px;">
         <option value="">Todos los departamentos</option>
       </select>
@@ -1309,7 +1307,7 @@ tr.gd-pend .gd-marca,.k-card.gd-pend .gd-marca{pointer-events:auto;}
       <p class="pnl-sub">Aulas, laboratorios, oficinas y cualquier espacio físico con equipos a cargo de un responsable</p>
     </div>
     <div style="display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap;align-items:center;">
-      <input class="f-inp" id="fil-esp-q" placeholder="Buscar espacio..." oninput="renderEspacios()" style="flex:1;min-width:200px;">
+      <input class="f-inp" id="fil-esp-q" placeholder="Buscar espacio..." oninput="renderEspaciosDeb()" style="flex:1;min-width:200px;">
       <select class="f-inp f-sel" id="fil-esp-depto" onchange="renderEspacios()" style="min-width:180px;">
         <option value="">Todos los departamentos</option>
       </select>
@@ -1429,7 +1427,7 @@ tr.gd-pend .gd-marca,.k-card.gd-pend .gd-marca{pointer-events:auto;}
         <option value="Armario">Armario</option>
         <option value="Otro">Otro</option>
       </select>
-      <input class="f-inp" id="fil-mob-q" placeholder="Buscar mobiliario..." oninput="renderMobiliario()" style="min-width:180px;flex:1;">
+      <input class="f-inp" id="fil-mob-q" placeholder="Buscar mobiliario..." oninput="renderMobiliarioDeb()" style="min-width:180px;flex:1;">
     </div>
     <!-- KPIs rápidos -->
     <div class="rep-kpi" id="mob-kpis" style="margin-bottom:14px;"></div>
@@ -1773,7 +1771,7 @@ tr.gd-pend .gd-marca,.k-card.gd-pend .gd-marca{pointer-events:auto;}
         <option value="vencida">Vencida</option>
         <option value="cancelada">Cancelada</option>
       </select>
-      <input class="f-inp" id="fil-lic-q" placeholder="Buscar licencia, proveedor..." oninput="renderLicencias()" style="min-width:180px;flex:1;">
+      <input class="f-inp" id="fil-lic-q" placeholder="Buscar licencia, proveedor..." oninput="renderLicenciasDeb()" style="min-width:180px;flex:1;">
     </div>
     <!-- KPIs rápidos -->
     <div class="rep-kpi" id="lic-kpis" style="margin-bottom:14px;"></div>
@@ -1899,7 +1897,7 @@ tr.gd-pend .gd-marca,.k-card.gd-pend .gd-marca{pointer-events:auto;}
   <!-- Barra de filtros de usuarios -->
   <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:14px;">
     <input class="f-inp" id="fil-usr-q" placeholder="Buscar por nombre, usuario o correo..."
-      oninput="renderUsuarios()" style="flex:1;min-width:200px;max-width:340px;">
+      oninput="renderUsuariosDeb()" style="flex:1;min-width:200px;max-width:340px;">
     <select class="f-sel" id="fil-usr-rol" onchange="renderUsuarios()" style="min-width:150px;">
       <option value="">Todos los roles</option>
       <option value="admin">Administrador</option>
@@ -2950,6 +2948,118 @@ function _updateQueueBadge(){
     badge.style.display='none';
   }
 }
+// ── R4a (E4): token de lectura. Las lecturas (GET) ya no llevan el token de sesión en la dirección:
+// llevan `lect`, un token aparte que solo sirve para leer y vence a los 10 min. Vive SOLO en memoria
+// (nunca en localStorage ni sessionStorage). Se renueva a los 8 min o ante LECTURA_EXPIRADA.
+// Compatibilidad: si el servidor no entrega `lect` (servidor v13), se sigue usando `session=` como antes.
+let _lectTok=null, _lectSes=null, _lectT=0, _lectProm=null;
+function _guardarLect(r, nueva){
+  if(nueva){ _fotoCache.clear(); _lectTok=null; _lectSes=null; _lectT=0; }
+  if(r && r.lect && session && session.token){ _lectTok=String(r.lect); _lectSes=session.token; _lectT=Date.now(); }
+}
+function _renovarLect(){
+  if(_lectProm) return _lectProm;
+  _lectProm=(async()=>{
+    try{ const d=await apiPostAsync(null,'token_lectura',{},20000); if(d && d.ok && d.lect) _guardarLect(d); }
+    catch(e){ /* se reintenta en la próxima lectura */ }
+    finally{ _lectProm=null; }
+  })();
+  return _lectProm;
+}
+async function _credLect(){
+  if(!session || !session.token) return '';
+  if(_lectTok && _lectSes===session.token){
+    if(Date.now()-_lectT > 8*60*1000) await _renovarLect();
+    return '&lect='+encodeURIComponent(_lectTok);
+  }
+  return '&session='+encodeURIComponent(session.token); // servidor v13 (sin token de lectura)
+}
+// GET con credencial de lectura; si el servidor dice LECTURA_EXPIRADA pide uno nuevo y repite UNA vez.
+async function _lectJson(build, opts){
+  for(let vuelta=0; vuelta<2; vuelta++){
+    const r = await fetch(build(await _credLect()), opts);
+    if(!r.ok) return {ok:false, status:r.status, d:null};
+    const d = await r.json();
+    if(vuelta===0 && d && d.ok===false && d.error==='LECTURA_EXPIRADA' && _lectTok){ _lectT=0; await _renovarLect(); continue; }
+    return {ok:true, status:r.status, d};
+  }
+}
+// ── R4a (B8): fotos — caché en memoria por fileId durante la sesión y máximo 3 descargas a la vez ──
+const _fotoCache=new Map(); let _fotoAct=0; const _fotoCola=[];
+function _fotoTomar(){ return new Promise(res=>{ if(_fotoAct<3){ _fotoAct++; res(); } else _fotoCola.push(res); }); }
+function _fotoSoltar(){ const n=_fotoCola.shift(); if(n) n(); else _fotoAct--; }
+function fotoBase64Cache(fileId){
+  if(_fotoCache.has(fileId)) return _fotoCache.get(fileId);
+  const p=(async()=>{
+    await _fotoTomar();
+    try{ const x=await _lectJson(c=>API+'?action=fotoBase64&fileId='+encodeURIComponent(fileId)+c); return x.d; }
+    finally{ _fotoSoltar(); }
+  })();
+  _fotoCache.set(fileId,p);
+  p.then(d=>{ if(!d || !d.ok) _fotoCache.delete(fileId); }, ()=>_fotoCache.delete(fileId));
+  if(_fotoCache.size>30) _fotoCache.delete(_fotoCache.keys().next().value);
+  return p;
+}
+// ── R4a (B3): listas largas — se dibujan 50 filas y un botón «Ver más (quedan N)» ──
+// Las filas con guardado pendiente, fallido o en conflicto (R1/R3) se dibujan SIEMPRE, aunque pasen del corte.
+// Al cambiar el filtro o la búsqueda (cambia la «firma») se vuelve a 50.
+const _PAG_N=50, _PAG={}, _PAG_RENDER={};
+function _esPendFila(x){ return _r3Pendiente(x); } // la misma regla de la R3 de cada pantalla
+function _pagina(key, list, firma){
+  const st=_PAG[key]||(_PAG[key]={n:_PAG_N,f:null,min:0});
+  if(st.f!==firma){ st.n=_PAG_N; st.f=firma; }
+  if(st.min){ st.n=Math.max(st.n,st.min); st.min=0; }
+  if(list.length<=st.n) return {items:list, quedan:0};
+  const items=list.slice(0,st.n);
+  for(let i=st.n;i<list.length;i++){ if(_esPendFila(list[i])) items.push(list[i]); }
+  return {items:items, quedan:list.length-items.length};
+}
+// Pide que el elemento en la posición idx (de la lista completa) quede dentro de lo dibujado.
+function _pagForzar(key, idx){ const st=_PAG[key]||(_PAG[key]={n:_PAG_N,f:null,min:0}); st.min=Math.max(st.min,idx+1); }
+function _verMasHTML(key, quedan, cols){
+  if(!(quedan>0)) return '';
+  const boton='<button type="button" class="btn ver-mas-btn" data-vermas="'+key+'">Ver más (quedan '+quedan+')</button>';
+  return cols ? '<tr class="ver-mas-fila"><td colspan="'+cols+'" style="text-align:center;padding:12px">'+boton+'</td></tr>'
+              : '<div class="ver-mas-fila" style="text-align:center;padding:12px 0">'+boton+'</div>';
+}
+document.addEventListener('click', ev=>{
+  const b=ev.target && ev.target.closest ? ev.target.closest('[data-vermas]') : null;
+  if(!b) return;
+  const k=b.getAttribute('data-vermas'), st=_PAG[k];
+  if(st){ st.n+=_PAG_N; if(_PAG_RENDER[k]) _PAG_RENDER[k](); }
+});
+// ── R4a (B4): espera de 250 ms y texto normalizado (minúsculas, sin acentos) calculado una vez por registro ──
+function _deb(fn, ms){ let t=null; const f=function(){ const a=arguments; clearTimeout(t); t=setTimeout(()=>fn.apply(null,a), ms||250); }; f.cancelar=()=>clearTimeout(t); return f; }
+function _normTxt(s){ return String(s==null?'':s).normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase(); }
+const _NORM_CACHE={};
+// Texto de búsqueda de un registro. Se guarda junto con el texto crudo del que salió: si el registro
+// cambia (edición, sondeo) el crudo ya no coincide y se recalcula; si no cambió, no se normaliza otra vez.
+function _busqTxt(tipo, o, campos){
+  const wm=_NORM_CACHE[tipo]||(_NORM_CACHE[tipo]=new WeakMap());
+  let raw=''; for(let i=0;i<campos.length;i++){ const v=o[campos[i]]; raw+=(v==null?'':v)+'\u0001'; }
+  const c=wm.get(o);
+  if(c && c.raw===raw) return c.n;
+  const n=_normTxt(raw); wm.set(o,{raw:raw,n:n}); return n;
+}
+window._busqCuenta=0; // pruebas: cuántas veces se ejecutó un filtrado de texto
+_PAG_RENDER.activos=()=>renderActivos(); _PAG_RENDER.tickets=()=>renderTickets(); _PAG_RENDER.mob=()=>renderMobiliario();
+_PAG_RENDER.lic=()=>renderLicencias(); _PAG_RENDER.per=()=>renderPersonas();
+// Filtros de texto con espera de 250 ms (se escribe seguido: se filtra una sola vez al terminar)
+const renderMobiliarioDeb=_deb(()=>renderMobiliario()), renderLicenciasDeb=_deb(()=>renderLicencias()), renderPersonasDeb=_deb(()=>renderPersonas());
+const renderEspaciosDeb=_deb(()=>renderEspacios()), renderUsuariosDeb=_deb(()=>renderUsuarios());
+// ── R4a (B7): carga de librerías solo cuando se usan (una vez) ──
+const _libsP={};
+function _cargarLibJS(src, yaEsta){
+  if(yaEsta && yaEsta()) return Promise.resolve();
+  if(_libsP[src]) return _libsP[src];
+  return _libsP[src]=new Promise((res,rej)=>{
+    const sc=document.createElement('script'); sc.src=src;
+    sc.onload=()=>res();
+    sc.onerror=()=>{ delete _libsP[src]; sc.remove(); rej(new Error('No se pudo cargar '+src)); };
+    document.head.appendChild(sc);
+  });
+}
+
 // Devuelve el arreglo de datos normalmente. Si la petición falla o expira
 // por tiempo, devuelve un arreglo vacío CON una marca (_failed=true) para
 // que quien llama pueda distinguir "no hay datos" de "no se pudo cargar" —
@@ -2962,10 +3072,9 @@ function _updateQueueBadge(){
 // nombre y rol de los usuarios activos — nada sensible.
 async function cargarResponsablesLista(){
   try{
-    const tok = session && session.token ? '&session='+encodeURIComponent(session.token) : '';
-    const r = await fetch(API+'?action=responsables'+tok, {mode:'cors'});
-    if(!r.ok) return;
-    const d = await r.json();
+    const x = await _lectJson(c=>API+'?action=responsables'+c, {mode:'cors'});
+    if(!x.ok) return;
+    const d = x.d;
     if(Array.isArray(d)) responsablesLista = d;
   }catch(e){ /* silencioso: el select queda solo con "Sin asignar" si falla */ }
 }
@@ -2983,11 +3092,11 @@ async function apiGet(sheet, intento=1, params=''){
     const controller = new AbortController();
     const timeoutMs = 25000;
     const timer = setTimeout(()=>controller.abort(), timeoutMs);
-    const tok = session && session.token ? '&session='+encodeURIComponent(session.token) : '';
-    const r = await fetch(API+'?sheet='+sheet+tok+modoLigero+conHasta+params+'&t='+Date.now(), {mode:'cors', signal:controller.signal});
+    const x = await _lectJson(c=>API+'?sheet='+sheet+c+modoLigero+conHasta+params+'&t='+Date.now(), {mode:'cors', signal:controller.signal});
     clearTimeout(timer);
-    if(!r.ok) throw new Error('HTTP '+r.status);
-    const d = await r.json();
+    if(!x.ok) throw new Error('HTTP '+x.status);
+    const d = x.d;
+    if(d && d.ok===false && d.error==='LECTURA_EXPIRADA') throw new Error('LECTURA_EXPIRADA'); // R4a: se reintenta con un token nuevo; nunca se toma por lista vacía
     if(d && d.ok===false && d.error==='SESSION_INVALID'){
       _sesionExpirada();
       return [];
@@ -3019,13 +3128,12 @@ async function apiGet(sheet, intento=1, params=''){
 // Carga el detalle completo de UN ticket (con fotos e historial).
 // Se usa al abrir el modal de edición/visualización de un ticket.
 async function apiGetTicketDetail(codigo){
-  const tok = session && session.token ? '&session='+encodeURIComponent(session.token) : '';
   for(let intento=1; intento<=3; intento++){
     try{
-      const r = await fetch(API+'?action=ticket_detail&codigo='+encodeURIComponent(codigo)+tok+'&t='+Date.now(),
+      const x = await _lectJson(c=>API+'?action=ticket_detail&codigo='+encodeURIComponent(codigo)+c+'&t='+Date.now(),
                             {mode:'cors', signal:AbortSignal.timeout(20000)});
-      if(r.ok){
-        const d = await r.json();
+      if(x.ok){
+        const d = x.d;
         if(d && d.ok && d.ticket) return d.ticket;
         if(d && d.ok===false) return null; // respuesta real del servidor: no reintentar
       }
@@ -3137,8 +3245,12 @@ function audit(accion,tipo,codigo,detalle){
 // ════════════════════════════════════════════════════════════════════
 
 // Genera el SVG del Code128 en un elemento <svg> dado su id
-function generarBarcode(svgId, codigo){
+// R4a (B7): JsBarcode y qrcode se descargan solo cuando se necesitan (etiquetas, ficha, QR del 2FA).
+function _cargarBarcodeLib(){ return _cargarLibJS('vendor/JsBarcode.all.min.js', ()=>typeof JsBarcode!=='undefined'); }
+function _cargarQRLib(){ return _cargarLibJS('vendor/qrcode.js', ()=>typeof QRCode!=='undefined'); }
+async function generarBarcode(svgId, codigo){
   try{
+    await _cargarBarcodeLib();
     if(typeof JsBarcode === 'undefined') return;
     JsBarcode('#'+svgId, codigo, {
       format:"CODE128",
@@ -3687,6 +3799,7 @@ function volverLoginPassword(){
 // extrajo para no duplicarla entre los dos caminos.
 async function _completarLoginExitoso_(resp, err){
   session={username:resp.username, nombre:resp.nombre, rol:resp.rol, token:resp.token};
+  _guardarLect(resp, true); // R4a: token de lectura solo en memoria
 
   // 2FA obligatorio: la sesión es restringida; solo sirve para activar la verificación en dos pasos.
   if(resp.enrolar2FA){ _mostrarEnrolar2FA(); return; }
@@ -4112,7 +4225,8 @@ async function iniciarActivacion2FA(cambio){
       <button class="btn" onclick="_2faPendiente=null;_render2FASeccion_(_2faCambio)">Cancelar</button>
       <button class="btn btn-p" onclick="confirmarActivacion2FA()">Confirmar y activar</button>
     </div>`;
-  if(typeof QRCode !== 'undefined'){
+  try{ await _cargarQRLib(); }catch(e){ /* sin la librería no se dibuja el QR: queda la clave escrita */ }
+  if(typeof QRCode !== 'undefined' && document.getElementById('qr-2fa')){
     new QRCode(document.getElementById('qr-2fa'), {text: _urlOtp, width:160, height:160});
   }
   document.getElementById('qr-2fa-etiqueta').textContent = _textoBajoQR2FA_(_et);
@@ -4169,6 +4283,7 @@ async function _mostrarEnrolar2FA(){
   document.getElementById('enr2fa-secret').textContent = resp.secret;
   document.getElementById('enr2fa-etiqueta').textContent = _textoBajoQR2FA_(et);
   const qr=document.getElementById('enr2fa-qr'); qr.innerHTML='';
+  try{ await _cargarQRLib(); }catch(e){ /* sin la librería no se dibuja el QR: queda la clave escrita */ }
   if(urlOtp && typeof QRCode !== 'undefined'){ new QRCode(qr, {text: urlOtp, width:160, height:160}); }
   const a=document.getElementById('enr2fa-link'); a.innerHTML='';
   if(urlOtp){
@@ -5082,12 +5197,11 @@ function agregarFotoTicketAdmin(){
     const btn = document.getElementById('et-fotos-add-btn');
     if(btn){ btn.disabled=true; btn.textContent='⏳ Subiendo...'; }
     try{
-      const base64full = await new Promise((res,rej)=>{
-        const r=new FileReader(); r.onload=()=>res(r.result); r.onerror=()=>rej(new Error('Error leyendo archivo')); r.readAsDataURL(file);
-      });
+      const fileC = await _comprimirImagenWeb(file);
+      const base64full = await _fileToBase64(fileC);
       const base64data = base64full.split(',')[1];
       const data = await apiPostAsync(null,'uploadFoto',{
-        base64:base64data, mimeType:file.type, nombreArchivo:file.name,
+        base64:base64data, mimeType:fileC.type, nombreArchivo:fileC.name,
         modulo:'Tickets', codigoRegistro: document.getElementById('et-id').value||'',
         _sessionToken: session?session.token:null
       }, 25000);
@@ -5160,12 +5274,11 @@ function agregarFotoMantenimiento(){
     const btn = document.getElementById('mm-fotos-add-btn');
     if(btn){ btn.disabled=true; btn.textContent='⏳ Subiendo...'; }
     try{
-      const base64full = await new Promise((res,rej)=>{
-        const r=new FileReader(); r.onload=()=>res(r.result); r.onerror=()=>rej(new Error('Error leyendo archivo')); r.readAsDataURL(file);
-      });
+      const fileC = await _comprimirImagenWeb(file);
+      const base64full = await _fileToBase64(fileC);
       const base64data = base64full.split(',')[1];
       const data = await apiPostAsync(null,'uploadFoto',{
-        base64:base64data, mimeType:file.type, nombreArchivo:file.name,
+        base64:base64data, mimeType:fileC.type, nombreArchivo:fileC.name,
         modulo:'Activos', codigoRegistro: activoActual?.codigo||'',
         _sessionToken: session?session.token:null
       }, 25000);
@@ -6398,7 +6511,8 @@ function renderActivos(){
   if(filtroTipo!=='todos') list = list.filter(a=>a.tipo===filtroTipo);
   if(!list.length && _cargaInicial){tb.innerHTML=_esqueletoFilas(10);return;}
   if(!list.length){tb.innerHTML=`<tr><td colspan="10" style="text-align:center;padding:24px;color:var(--text3);font-size:12px">Sin activos${filtroA!=='todos'?' en este estado':'. Usa "+ Nuevo activo"'}.</td></tr>`;return;}
-  tb.innerHTML=list.map(a=>`<tr class="clickable ${a.estado==='eliminado'?'del-row':''}${a._estadoGuardado?' gd-pend':''}" onclick="showDetalle('${_jsArg(a.codigo)}')">
+  const pg=_pagina('activos',list,filtroA+'|'+filtroTipo);
+  tb.innerHTML=pg.items.map(a=>`<tr class="clickable ${a.estado==='eliminado'?'del-row':''}${a._estadoGuardado?' gd-pend':''}" onclick="showDetalle('${_jsArg(a.codigo)}')">
     <td class="code-cell">${_escHtml(a.codigo)}</td>
     <td><div style="font-weight:600;font-size:12px">${_escHtml(a.nombre||'')}</div><div style="font-size:10px;color:var(--text3)">${_escHtml(a.marca||'')} ${_escHtml(a.modelo||'')}</div>${_marcaGuardado(a)}</td>
     <td>${_escHtml(a.tipo||'')}</td><td><div title="${_escHtml(escAttr(a.asignadoEmail?'📧 '+a.asignadoEmail:''))}">${_escHtml(a.asignado||'—')}${a.asignadoEmail?'<span style="font-size:9px;color:var(--navy);margin-left:3px">📧</span>':''}</div><div style="font-size:10px;color:var(--text3)">${_escHtml(a.depto||'')}</div></td>
@@ -6412,7 +6526,7 @@ function renderActivos(){
     <td onclick="event.stopPropagation()">
       ${per.edit&&a.estado!=='eliminado'?`<button class="act-btn" onclick="openActivo('${_jsArg(a.codigo)}')">✎</button>`:''}
       ${per.delete&&a.estado!=='eliminado'?`<button class="act-btn" onclick="openDelete('activo','${_jsArg(a.codigo)}')" style="color:var(--red)">×</button>`:''}
-    </td></tr>`).join('');
+    </td></tr>`).join('')+_verMasHTML('activos',pg.quedan,10);
 }
 
 function renderTickets(){
@@ -6426,7 +6540,8 @@ function renderTickets(){
     : tickets.filter(t=>t.estado===filtroT);
   if(!list.length && _cargaInicial){tb.innerHTML=_esqueletoFilas(9);return;}
   if(!list.length){tb.innerHTML=`<tr><td colspan="9" style="text-align:center;padding:24px;color:var(--text3);font-size:12px">Sin tickets.</td></tr>`;return;}
-  tb.innerHTML=list.map(t=>`<tr class="${t.estado==='eliminado'?'del-row':''}${t._estadoGuardado?' gd-pend':''}">
+  const pg=_pagina('tickets',list,filtroT);
+  tb.innerHTML=pg.items.map(t=>`<tr class="${t.estado==='eliminado'?'del-row':''}${t._estadoGuardado?' gd-pend':''}">
     <td class="code-cell">${_escHtml(t.codigo)}</td>
     <td><div style="font-weight:600;font-size:12px">${_escHtml(t.titulo)}</div><div style="font-size:10px;color:var(--text3)">${_escHtml(t.tipo||'')} · ${_escHtml(t.proy||'—')}</div>${_marcaGuardado(t)}</td>
     <td style="font-size:11px">${_escHtml(t.activoNombre||'—')}</td>
@@ -6447,7 +6562,7 @@ function renderTickets(){
       <button class="act-btn" onclick="imprimirExpedienteTicket('${_jsArg(t.codigo)}')" title="Generar expediente completo (historial + fotos, para imprimir o guardar como PDF)"><span class="nav-ico" style="width:12px;height:12px;display:inline-flex;vertical-align:middle"><svg viewBox="0 0 24 24"><path d="M6 2h9l5 5v15H6z"/><path d="M15 2v5h5"/></svg></span></button>
       ${per.edit&&t.estado!=='eliminado'?`<button class="act-btn" onclick="openTicket('${_jsArg(t.codigo)}')" title="Editar">✎</button>`:''}
       ${per.delete&&t.estado!=='eliminado'?`<button class="act-btn" onclick="openDelete('ticket','${_jsArg(t.codigo)}')" style="color:var(--red)">×</button>`:''}
-    </td></tr>`).join('');
+    </td></tr>`).join('')+_verMasHTML('tickets',pg.quedan,10);
 }
 
 function renderKanban(){
@@ -7774,8 +7889,7 @@ async function imprimirExpedienteTicket(codigo){
     const m = (f.url||'').match(/\/d\/([a-zA-Z0-9_-]+)/) || (f.url||'').match(/[?&]id=([a-zA-Z0-9_-]+)/);
     if(!m) return {...f, dataUrl:null};
     try{
-      const r = await fetch(API+'?action=fotoBase64&fileId='+m[1]+'&session='+encodeURIComponent(session.token));
-      const j = await r.json();
+      const j = await fotoBase64Cache(m[1]);
       if(j && j.ok) return {...f, dataUrl:'data:'+j.mime+';base64,'+j.data};
       return {...f, dataUrl:null, sinPermiso:!!(j && j.error==='FORBIDDEN')};
     }catch(e){ return {...f, dataUrl:null}; }
@@ -7889,8 +8003,7 @@ async function imprimirExpedienteActivo(codigo){
       const m = (f.url||'').match(/\/d\/([a-zA-Z0-9_-]+)/) || (f.url||'').match(/[?&]id=([a-zA-Z0-9_-]+)/);
       if(!m) return {...f, dataUrl:null};
       try{
-        const r = await fetch(API+'?action=fotoBase64&fileId='+m[1]+'&session='+encodeURIComponent(session.token));
-        const j = await r.json();
+        const j = await fotoBase64Cache(m[1]);
         return j && j.ok ? {...f, dataUrl:'data:'+j.mime+';base64,'+j.data} : {...f, dataUrl:null, sinPermiso:!!(j && j.error==='FORBIDDEN')};
       }catch(e){ return {...f, dataUrl:null}; }
     }));
@@ -7975,33 +8088,28 @@ function exportPDF(){
 // ══════════════════════════════════════════════════════════════════
 let searchIdx = -1;
 
+// R4a (B4): el buscador espera 250 ms después de la última tecla y compara contra texto normalizado
+// (minúsculas, sin acentos) calculado una sola vez por registro.
+let _gsTimer = null;
 function globalSearch(q) {
+  clearTimeout(_gsTimer);
+  _gsTimer = setTimeout(()=>_globalSearchDo(q), 250);
+}
+function _globalSearchDo(q) {
   const res = document.getElementById('search-results');
-  q = q.trim();
+  q = String(q||'').trim();
   if (!q || q.length < 2) { res.classList.remove('open'); return; }
-  
+  const qn = _normTxt(q);
+  window._busqCuenta++;
+
   // Buscar en activos
-  const matchActivos = activos.filter(a =>
-    a.codigo?.toLowerCase().includes(q.toLowerCase()) ||
-    a.nombre?.toLowerCase().includes(q.toLowerCase()) ||
-    a.serial?.toLowerCase().includes(q.toLowerCase()) ||
-    a.asignado?.toLowerCase().includes(q.toLowerCase())
-  ).slice(0, 5);
+  const matchActivos = activos.filter(a => _busqTxt('gA', a, ['codigo','nombre','serial','asignado']).includes(qn)).slice(0, 5);
 
   // Buscar en tickets
-  const matchTickets = tickets.filter(t =>
-    t.codigo?.toLowerCase().includes(q.toLowerCase()) ||
-    t.titulo?.toLowerCase().includes(q.toLowerCase()) ||
-    t.resp?.toLowerCase().includes(q.toLowerCase()) ||
-    t.activoNombre?.toLowerCase().includes(q.toLowerCase())
-  ).slice(0, 5);
+  const matchTickets = tickets.filter(t => _busqTxt('gT', t, ['codigo','titulo','resp','activoNombre']).includes(qn)).slice(0, 5);
 
   // Buscar en auditoría
-  const matchAudit = auditLog.filter(a =>
-    a.codigo?.toLowerCase().includes(q.toLowerCase()) ||
-    a.detalle?.toLowerCase().includes(q.toLowerCase()) ||
-    a.usuario?.toLowerCase().includes(q.toLowerCase())
-  ).slice(0, 3);
+  const matchAudit = auditLog.filter(a => _busqTxt('gU', a, ['codigo','detalle','usuario']).includes(qn)).slice(0, 3);
 
   if (!matchActivos.length && !matchTickets.length && !matchAudit.length) {
     res.innerHTML = '<div class="sr-empty">Sin resultados para "' + _escHtml(q) + '"</div>';
@@ -8055,6 +8163,7 @@ function searchKeyNav(e) {
 }
 
 function closeSearch() {
+  clearTimeout(_gsTimer);
   document.getElementById('search-results').classList.remove('open');
   document.getElementById('global-search').value = '';
 }
@@ -8065,6 +8174,7 @@ function searchGoTicket(codigo) {
   if (!t) return;
   go('tickets', document.getElementById('nav-tickets'));
   filtroT = 'todos';
+  _pagForzar('tickets', tickets.indexOf(t)); // R4a: que el ticket buscado quede dentro de las filas dibujadas
   document.querySelectorAll('#pnl-tickets .tab-btn').forEach(b => b.classList.remove('on'));
   document.querySelector('#pnl-tickets .tab-btn')?.classList.add('on');
   renderTickets();
@@ -8292,7 +8402,7 @@ function actualizarPreviewEtiq(){
   }
 }
 
-function imprimirGrupoEtiquetas(){
+async function imprimirGrupoEtiquetas(){
   const esMob = _etiqGrupoTipo === 'mobiliario';
   const src = esMob ? mobiliario : activos;
 
@@ -8300,6 +8410,9 @@ function imprimirGrupoEtiquetas(){
     showToast('No hay etiquetas seleccionadas','');
     return;
   }
+
+  // R4a (B7): la librería de códigos de barras se descarga ahora (una sola vez) y se espera antes de dibujar
+  try{ await _cargarBarcodeLib(); }catch(e){ showToast('No se pudo cargar la librería de códigos de barras. Revisa la conexión.','error'); return; }
 
   // 1. Cerrar modal PRIMERO
   closeModals();
@@ -10595,7 +10708,7 @@ function renderMobiliario(){
   const kpi = document.getElementById('mob-kpis');
   if(!tb) return;
 
-  const qRaw    = (document.getElementById('fil-mob-q')?.value||'').toLowerCase();
+  const qRaw    = _normTxt(document.getElementById('fil-mob-q')?.value||'');
   const estFil  = document.getElementById('fil-mob-estado')?.value||'todos';
   const tipoFil = document.getElementById('fil-mob-tipo')?.value||'todos';
   const per = PERMS[session.rol]||{};
@@ -10603,11 +10716,7 @@ function renderMobiliario(){
   let list = mobiliario.filter(m => m.estado !== 'eliminado');
   if(estFil  !== 'todos') list = list.filter(m=>m.condicion===estFil);
   if(tipoFil !== 'todos') list = list.filter(m=>m.tipo===tipoFil);
-  if(qRaw) list = list.filter(m=>
-    (m.nombre||'').toLowerCase().includes(qRaw)||
-    (m.ubicacion||'').toLowerCase().includes(qRaw)||
-    (m.codigo||'').toLowerCase().includes(qRaw)
-  );
+  if(qRaw){ window._busqCuenta++; list = list.filter(m=>_busqTxt('mob',m,['nombre','ubicacion','codigo']).includes(qRaw)); }
 
   // KPIs
   // Las tarjetas cuentan UNIDADES (un lote de 2 mesas son 2), igual que el
@@ -10636,7 +10745,8 @@ function renderMobiliario(){
   }
 
   const condColor = {bueno:'#1D9E75',regular:'#BA7517',deteriorado:'#D85A30',baja:'#888'};
-  tb.innerHTML = list.map(m=>`
+  const pg = _pagina('mob',list,estFil+'|'+tipoFil+'|'+qRaw);
+  tb.innerHTML = pg.items.map(m=>`
     <tr class="clickable${m._estadoGuardado?' gd-pend':''}" onclick="showDetalleMob('${_jsArg(m.codigo)}')">
       <td class="code-cell">${_escHtml(m.codigo||'—')}</td>
       <td>
@@ -10661,7 +10771,7 @@ function renderMobiliario(){
         ${per.edit?`<button class="act-btn" onclick="openMob('${_jsArg(m.codigo)}')">✎</button>`:''}
         ${per.delete?`<button class="act-btn" onclick="eliminarMob('${_jsArg(m.codigo)}')" style="color:var(--red)">×</button>`:''}
       </td>
-    </tr>`).join('');
+    </tr>`).join('')+_verMasHTML('mob',pg.quedan,9);
 }
 
 // ── UNIDADES ──────────────────────────────────────────────────────
@@ -10974,7 +11084,7 @@ function renderLicencias(){
   const kpi = document.getElementById('lic-kpis');
   if(!tb) return;
 
-  const qRaw   = (document.getElementById('fil-lic-q')?.value||'').toLowerCase();
+  const qRaw   = _normTxt(document.getElementById('fil-lic-q')?.value||'');
   const estFil = document.getElementById('fil-lic-estado')?.value||'todos';
   const per = PERMS[session.rol]||{};
 
@@ -10982,11 +11092,7 @@ function renderLicencias(){
   if(estFil !== 'todos'){
     list = list.filter(l => estFil==='cancelada' ? l.estado==='cancelada' : (l.estado!=='cancelada' && _licVencComputado(l)===estFil));
   }
-  if(qRaw) list = list.filter(l =>
-    (l.nombre||'').toLowerCase().includes(qRaw)||
-    (l.proveedor||'').toLowerCase().includes(qRaw)||
-    (l.codigo||'').toLowerCase().includes(qRaw)
-  );
+  if(qRaw){ window._busqCuenta++; list = list.filter(l=>_busqTxt('lic',l,['nombre','proveedor','codigo']).includes(qRaw)); }
   list = list.slice().sort((a,b)=>new Date(a.fechaVencimiento||'2999-01-01')-new Date(b.fechaVencimiento||'2999-01-01'));
 
   // KPIs
@@ -11014,7 +11120,8 @@ function renderLicencias(){
   }
 
   const estColor = {activo:'#1D9E75',vencida:'#791F1F',sin_fecha:'#888'};
-  tb.innerHTML = list.map(l=>{
+  const pg = _pagina('lic',list,estFil+'|'+qRaw);
+  tb.innerHTML = pg.items.map(l=>{
     const vc = l.estado==='cancelada' ? 'cancelada' : _licVencComputado(l);
     const vcLabel = {activo:'Vigente',vencida:'⛔ Vencida',sin_fecha:'Sin fecha',cancelada:'Cancelada'}[vc];
     const usadas = (l.instalaciones||[]).length;
@@ -11040,7 +11147,7 @@ function renderLicencias(){
         ${per.delete?`<button class="act-btn" onclick="eliminarLicencia('${_jsArg(l.codigo)}')" style="color:var(--red)">×</button>`:''}
       </td>
     </tr>`;
-  }).join('');
+  }).join('')+_verMasHTML('lic',pg.quedan,8);
 }
 
 // ── ABRIR MODAL DE PAQUETE ──────────────────────────────────────
@@ -11437,7 +11544,8 @@ async function _subirArchivoADrive(file, targetInputId, modulo){
 
   try {
     // Leer archivo como base64
-    const base64 = await _fileToBase64(file);
+    const fileC = await _comprimirImagenWeb(file); // R4a (B8)
+    const base64 = await _fileToBase64(fileC);
     const base64data = base64.split(',')[1];
 
     // Antes esto intentaba leer la respuesta de un POST directo — no
@@ -11445,8 +11553,8 @@ async function _subirArchivoADrive(file, targetInputId, modulo){
     // Usamos el mismo patrón POST-ciego + GET-resultado que login/sesión.
     const result = await apiPostAsync(null,'uploadFoto',{
       base64:          base64data,
-      mimeType:        file.type,
-      nombreArchivo:   file.name,
+      mimeType:        fileC.type,
+      nombreArchivo:   fileC.name,
       modulo:          modulo,
       codigoRegistro:  '',
       _sessionToken:   session ? session.token : null
@@ -11475,6 +11583,27 @@ async function _subirArchivoADrive(file, targetInputId, modulo){
   }
 }
 
+// R4a (B8): las fotos se comprimen al subir (máx. 1600 px, JPEG calidad 0.72, igual que el móvil). Solo imágenes de más de 400 KB;
+// si el resultado no es más chico, se sube el original. PDF y demás documentos no se tocan. El límite de 10 MB no cambia.
+function _comprimirImagenWeb(file, maxDim=1600, calidad=0.72){
+  return new Promise(resolve=>{
+    if(!file || !file.type || !/^image\/(jpeg|png|webp)$/.test(file.type) || file.size < 400*1024){ resolve(file); return; }
+    const img = new Image(), url = URL.createObjectURL(file);
+    img.onload = ()=>{
+      URL.revokeObjectURL(url);
+      let w=img.width, h=img.height;
+      if(w>maxDim || h>maxDim){ const k=Math.min(maxDim/w, maxDim/h); w=Math.round(w*k); h=Math.round(h*k); }
+      const c=document.createElement('canvas'); c.width=w; c.height=h;
+      const x=c.getContext('2d'); x.fillStyle='#fff'; x.fillRect(0,0,w,h); x.drawImage(img,0,0,w,h);
+      c.toBlob(b=>{
+        if(!b || b.size>=file.size){ resolve(file); return; }
+        resolve(new File([b], file.name.replace(/\.\w+$/,'')+'.jpg', {type:'image/jpeg'}));
+      }, 'image/jpeg', calidad);
+    };
+    img.onerror = ()=>{ URL.revokeObjectURL(url); resolve(file); };
+    img.src = url;
+  });
+}
 function _fileToBase64(file){
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -11535,16 +11664,12 @@ function renderPersonas(){
   const per  = PERMS[session.rol]||{};
   if(!tb) return;
 
-  const q     = (document.getElementById('fil-per-q')?.value||'').toLowerCase();
+  const q     = _normTxt(document.getElementById('fil-per-q')?.value||'');
   const depto = document.getElementById('fil-per-depto')?.value||'';
 
   let list = personas.filter(p=>p.estado!=='eliminado');
   if(depto) list = list.filter(p=>p.depto===depto);
-  if(q)     list = list.filter(p=>
-    (p.nombre||'').toLowerCase().includes(q) ||
-    (p.email||'').toLowerCase().includes(q)  ||
-    (p.cargo||'').toLowerCase().includes(q)
-  );
+  if(q){ window._busqCuenta++; list = list.filter(p=>_busqTxt('per',p,['nombre','email','cargo']).includes(q)); }
 
   // KPIs
   const total   = personas.filter(p=>p.estado!=='eliminado');
@@ -11565,7 +11690,8 @@ function renderPersonas(){
   }
 
   // Calcular equipos asignados por persona
-  tb.innerHTML = list.map(p=>{
+  const pg = _pagina('per',list,depto+'|'+q);
+  tb.innerHTML = pg.items.map(p=>{
     const equipos = activos.filter(a=>a.asignado===p.nombre && a.estado!=='eliminado');
     const espNombre = p.espacioResponsable || '';
     const espObj = espacios.find(e=>e.nombre===espNombre);
@@ -11593,7 +11719,7 @@ function renderPersonas(){
         ${per.delete?`<button class="act-btn" onclick="eliminarPersona('${_jsArg(p.codigo)}')" style="color:var(--red)">×</button>`:''}
       </td>
     </tr>`;
-  }).join('');
+  }).join('')+_verMasHTML('per',pg.quedan,8);
 }
 
 // ── ABRIR MODAL PERSONA ───────────────────────────────────────────
@@ -12403,8 +12529,7 @@ async function verFotoPrivada(url){
   }
   showToast('Cargando foto...','');
   try{
-    const r = await fetch(API+'?action=fotoBase64&fileId='+encodeURIComponent(fileId)+'&session='+encodeURIComponent(session.token));
-    const d = await r.json();
+    const d = await fotoBase64Cache(fileId);
     if(d && d.error==='FORBIDDEN'){ showToast('🔒 Sin permiso para ver esta foto.','error'); return; }
     if(!d || !d.ok || !d.data) throw new Error((d && d.error) || 'sin datos');
     const mime = String(d.mime || 'image/jpeg');

@@ -1,7 +1,7 @@
 <html lang="es">
 <head>
 <meta charset="UTF-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob:; connect-src 'self' https://script.google.com https://script.googleusercontent.com;">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob:; connect-src 'self' https://script.google.com https://script.googleusercontent.com; object-src 'none'; base-uri 'self'; form-action 'self';">
   <meta http-equiv="X-Content-Type-Options" content="nosniff">
   <meta name="referrer" content="strict-origin-when-cross-origin">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
@@ -1223,12 +1223,92 @@ function loadCache(){try{const c=JSON.parse(localStorage.getItem(CACHE_KEY)||"nu
   activos=c.activos||[];cntTickets=tickets.length;
   if(c.ts) _ultimaSyncOk=c.ts;
   return true;}}catch(e){}return false;}
+// ── R4a (E4): token de lectura. Las lecturas (GET) ya no llevan el token de sesión en la dirección:
+// llevan `lect`, un token aparte que solo sirve para leer y vence a los 10 min. Vive SOLO en memoria
+// (nunca en localStorage ni sessionStorage). Se renueva a los 8 min o ante LECTURA_EXPIRADA.
+// Compatibilidad: si el servidor no entrega `lect` (servidor v13), se sigue usando `session=` como antes.
+let _lectTok=null, _lectSes=null, _lectT=0, _lectProm=null;
+function _guardarLect(r, nueva){
+  if(nueva){ _fotoCache.clear(); _lectTok=null; _lectSes=null; _lectT=0; }
+  if(r && r.lect && session && session.token){ _lectTok=String(r.lect); _lectSes=session.token; _lectT=Date.now(); }
+}
+function _renovarLect(){
+  if(_lectProm) return _lectProm;
+  _lectProm=(async()=>{
+    try{ const d=await apiPostAsync(null,'token_lectura',{},20000); if(d && d.ok && d.lect) _guardarLect(d); }
+    catch(e){ /* se reintenta en la próxima lectura */ }
+    finally{ _lectProm=null; }
+  })();
+  return _lectProm;
+}
+async function _credLect(){
+  if(!session || !session.token) return '';
+  if(_lectTok && _lectSes===session.token){
+    if(Date.now()-_lectT > 8*60*1000) await _renovarLect();
+    return '&lect='+encodeURIComponent(_lectTok);
+  }
+  return '&session='+encodeURIComponent(session.token); // servidor v13 (sin token de lectura)
+}
+// GET con credencial de lectura; si el servidor dice LECTURA_EXPIRADA pide uno nuevo y repite UNA vez.
+async function _lectJson(build, opts){
+  for(let vuelta=0; vuelta<2; vuelta++){
+    const r = await fetch(build(await _credLect()), opts);
+    if(!r.ok) return {ok:false, status:r.status, d:null};
+    const d = await r.json();
+    if(vuelta===0 && d && d.ok===false && d.error==='LECTURA_EXPIRADA' && _lectTok){ _lectT=0; await _renovarLect(); continue; }
+    return {ok:true, status:r.status, d};
+  }
+}
+// ── R4a (B8): fotos — caché en memoria por fileId durante la sesión y máximo 3 descargas a la vez ──
+const _fotoCache=new Map(); let _fotoAct=0; const _fotoCola=[];
+function _fotoTomar(){ return new Promise(res=>{ if(_fotoAct<3){ _fotoAct++; res(); } else _fotoCola.push(res); }); }
+function _fotoSoltar(){ const n=_fotoCola.shift(); if(n) n(); else _fotoAct--; }
+function fotoBase64Cache(fileId){
+  if(_fotoCache.has(fileId)) return _fotoCache.get(fileId);
+  const p=(async()=>{
+    await _fotoTomar();
+    try{ const x=await _lectJson(c=>API+'?action=fotoBase64&fileId='+encodeURIComponent(fileId)+c); return x.d; }
+    finally{ _fotoSoltar(); }
+  })();
+  _fotoCache.set(fileId,p);
+  p.then(d=>{ if(!d || !d.ok) _fotoCache.delete(fileId); }, ()=>_fotoCache.delete(fileId));
+  if(_fotoCache.size>30) _fotoCache.delete(_fotoCache.keys().next().value);
+  return p;
+}
+// ── R4a (B3): listas largas — se dibujan 50 filas y un botón «Ver más (quedan N)» ──
+// Las filas con guardado pendiente, fallido o en conflicto (R1/R3) se dibujan SIEMPRE, aunque pasen del corte.
+// Al cambiar el filtro o la búsqueda (cambia la «firma») se vuelve a 50.
+const _PAG_N=50, _PAG={}, _PAG_RENDER={};
+function _esPendFila(x){ return _r3Pendiente(x); } // la misma regla de la R3 de cada pantalla
+function _pagina(key, list, firma){
+  const st=_PAG[key]||(_PAG[key]={n:_PAG_N,f:null,min:0});
+  if(st.f!==firma){ st.n=_PAG_N; st.f=firma; }
+  if(st.min){ st.n=Math.max(st.n,st.min); st.min=0; }
+  if(list.length<=st.n) return {items:list, quedan:0};
+  const items=list.slice(0,st.n);
+  for(let i=st.n;i<list.length;i++){ if(_esPendFila(list[i])) items.push(list[i]); }
+  return {items:items, quedan:list.length-items.length};
+}
+// Pide que el elemento en la posición idx (de la lista completa) quede dentro de lo dibujado.
+function _pagForzar(key, idx){ const st=_PAG[key]||(_PAG[key]={n:_PAG_N,f:null,min:0}); st.min=Math.max(st.min,idx+1); }
+function _verMasHTML(key, quedan, cols){
+  if(!(quedan>0)) return '';
+  const boton='<button type="button" class="btn ver-mas-btn" data-vermas="'+key+'">Ver más (quedan '+quedan+')</button>';
+  return cols ? '<tr class="ver-mas-fila"><td colspan="'+cols+'" style="text-align:center;padding:12px">'+boton+'</td></tr>'
+              : '<div class="ver-mas-fila" style="text-align:center;padding:12px 0">'+boton+'</div>';
+}
+document.addEventListener('click', ev=>{
+  const b=ev.target && ev.target.closest ? ev.target.closest('[data-vermas]') : null;
+  if(!b) return;
+  const k=b.getAttribute('data-vermas'), st=_PAG[k];
+  if(st){ st.n+=_PAG_N; if(_PAG_RENDER[k]) _PAG_RENDER[k](); }
+});
+_PAG_RENDER.tickets=()=>renderTickets(); _PAG_RENDER.activos=()=>renderActivos();
 async function apiGet(sheet, intento=1, params=''){
   /* v2.9: Google a veces demora o devuelve 404 aunque el servidor ya haya
      respondido. Se reintenta hasta 3 veces con una pausa creciente. */
   const MAX_INTENTOS = 3;
   try{
-    const tok = (typeof session!=='undefined' && session && session.token) ? '&session='+encodeURIComponent(session.token) : '';
     const controller = new AbortController();
     const timer = setTimeout(()=>controller.abort(), 30000);
     /* v4.3: los tickets se piden en modo liviano (historial recortado, sin
@@ -1236,10 +1316,11 @@ async function apiGet(sheet, intento=1, params=''){
     const modoLigero = (sheet==='tickets') ? '&mode=light' : '';
     /* R3: la lectura completa pide también el «hasta» (un servidor viejo lo ignora); los sondeos mandan &desde=… */
     const conHasta = (_R3_HOJAS.includes(sheet) && !params.includes('desde=')) ? '&conHasta=1' : '';
-    const r=await fetch(API+"?sheet="+sheet+tok+modoLigero+conHasta+params+"&t="+Date.now(),{mode:"cors", signal:controller.signal});
+    const x=await _lectJson(c=>API+"?sheet="+sheet+c+modoLigero+conHasta+params+"&t="+Date.now(),{mode:"cors", signal:controller.signal});
     clearTimeout(timer);
-    if(!r.ok) throw new Error("HTTP "+r.status);
-    const d=await r.json();
+    if(!x.ok) throw new Error("HTTP "+x.status);
+    const d=x.d;
+    if(d && d.ok===false && d.error==='LECTURA_EXPIRADA') throw new Error('LECTURA_EXPIRADA'); /* R4a: se reintenta con un token nuevo; nunca se toma por lista vacía */
     if(d && d.ok===false && d.error==='SESSION_INVALID'){ _sesionExpiradaMobile(); return []; }
     if(d && d.ok===false && d.error==='CAMBIO_PASSWORD_OBLIGATORIO'){ _mostrarForzarPassMobile(); return []; }
     if(d && d.ok===false && d.error==='TERMINOS_PENDIENTES'){ _mostrarTerminosMobile(null,_refrescarTrasTerminosMobile); return []; }
@@ -1288,13 +1369,12 @@ function _conservarPendientesMob(nueva, anterior){
 }
 /* Detalle completo de UN ticket (ticket_detail). Misma idea que la web. */
 async function apiGetTicketDetailMob(codigo){
-  const tok = (session && session.token) ? '&session='+encodeURIComponent(session.token) : '';
   for(let intento=1; intento<=3; intento++){
     try{
-      const r = await fetch(API+'?action=ticket_detail&codigo='+encodeURIComponent(codigo)+tok+'&t='+Date.now(),
+      const x = await _lectJson(c=>API+'?action=ticket_detail&codigo='+encodeURIComponent(codigo)+c+'&t='+Date.now(),
                             {mode:'cors', signal:AbortSignal.timeout(20000)});
-      if(r.ok){
-        const d = await r.json();
+      if(x.ok){
+        const d = x.d;
         if(d && d.ok && d.ticket) return d.ticket;
         if(d && d.ok===false) return null; // respuesta real del servidor: no reintentar
       }
@@ -2090,10 +2170,9 @@ async function apiGetTimeout(sheet, timeoutMs=35000){
 }
 async function cargarResponsablesMobile(){
   try{
-    const tok = (typeof session!=='undefined' && session && session.token) ? '&session='+encodeURIComponent(session.token) : '';
-    const r = await fetch(API+"?action=responsables"+tok, {mode:"cors"});
-    if(!r.ok) return;
-    const d = await r.json();
+    const x = await _lectJson(c=>API+"?action=responsables"+c, {mode:"cors"});
+    if(!x.ok) return;
+    const d = x.d;
     if(Array.isArray(d)) responsablesLista = d;
   }catch(e){ }
 }
@@ -2361,6 +2440,7 @@ async function _completarLoginExitosoMobile_(resp, usernameIngresado, err){
     return;
   }
   session={username:resp.username, nombre:resp.nombre, rol:resp.rol, token:resp.token};
+  _guardarLect(resp, true); // R4a: token de lectura solo en memoria
   _descartarCacheDeOtroUsuario(); // v2.9: nunca mostrar datos del usuario anterior de este celular
   mostrarBotonEscaner();
   const mustChange = resp.mustChange===true || resp.mustChange==='true' || resp.mustChange==='TRUE';
@@ -2697,7 +2777,8 @@ function renderTickets(){
     list.innerHTML = sanitizeHTML(`<div class="empty"><div class="empty-icon">🎫</div><div class="empty-title">${filtroTkt==="todos"?"Sin tickets todavía":"Sin tickets en este estado"}</div></div>`);
     return;
   }
-  list.innerHTML = sanitizeHTML(data.map(t => tktCardHTML(t)).join(""));
+  const pg = _pagina('tickets', data, filtroTkt);
+  list.innerHTML = sanitizeHTML(pg.items.map(t => tktCardHTML(t)).join("")) + _verMasHTML('tickets', pg.quedan, 0);
   updateBadge();
 }
 function filterTkt(f, el){
@@ -3539,7 +3620,8 @@ function renderActivos(){
   let data=activos.filter(a=>a.estado!=="eliminado");
   if(filtroAct!=="todos") data=data.filter(a=>a.estado===filtroAct);
   if(!data.length){list.innerHTML=sanitizeHTML(`<div class="empty"><div class="empty-icon">📦</div><div class="empty-title">Sin activos</div></div>`);return;}
-  const activosHTML=data.map(a=>`
+  const pg=_pagina('activos',data,filtroAct);
+  const activosHTML=pg.items.map(a=>`
     <div class="activo-card" onclick="openActivoDetalle('${_jsArg(a.codigo)}')">
       <div class="activo-card-head">
         <div class="activo-icon">${_escHtml(TIPO_ICON[a.tipo]||"📦")}</div>
@@ -3556,7 +3638,7 @@ function renderActivos(){
       </div>
       ${_marcaGuardadoMob(a,'act')}
     </div>`).join("");
-  list.innerHTML=sanitizeHTML(activosHTML);
+  list.innerHTML=sanitizeHTML(activosHTML)+_verMasHTML('activos',pg.quedan,0);
 }
 function filterAct(f,el){
   filtroAct=f;
@@ -4035,7 +4117,7 @@ window.addEventListener("offline",()=>{
   setSyncStatus(false);
 });
 if("serviceWorker" in navigator){
-  navigator.serviceWorker.register("sw.js?v=4.6").then(reg=>{
+  navigator.serviceWorker.register("sw.js?v=4.7").then(reg=>{
     console.log("[SAGAE] SW registrado v4.5:", reg.scope);
     reg.addEventListener("updatefound", ()=>{
       const newWorker = reg.installing;
@@ -4589,8 +4671,7 @@ async function verFotoPrivada(url){
   }
   showToast('Cargando foto...','');
   try{
-    const r = await fetch(API+'?action=fotoBase64&fileId='+encodeURIComponent(fileId)+'&session='+encodeURIComponent(session.token));
-    const d = await r.json();
+    const d = await fotoBase64Cache(fileId);
     if(d && d.error==='FORBIDDEN'){ showToast('🔒 Sin permiso para ver esta foto.','error'); return; }
     if(!d || !d.ok || !d.data) throw new Error((d && d.error) || 'sin datos');
     const mime = String(d.mime || 'image/jpeg');
