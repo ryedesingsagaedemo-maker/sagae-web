@@ -1,5 +1,5 @@
 {
-  "avisoVersion": "2.2-borrador",
+  "avisoVersion": "2.3-borrador",
   "terminosVersion": "1.1-borrador",
   "proveedores": [
     {
@@ -84,13 +84,26 @@
       "proposito": "Copia reducida de tickets y equipos para trabajar con mala conexión (historial recortado a los eventos más recientes y sin fotos de los eventos; el historial completo se pide al abrir el ticket)",
       "plazo": "Se borra al cerrar sesión o vencer la sesión; máximo 7 días",
       "mencionEnAviso": "sagae_mobile_cache"
+    },
+    {
+      "clave": "sagae_borrador_",
+      "prefijo": true,
+      "tipo": "sessionStorage",
+      "archivos": [
+        "index.html",
+        "SAGAE_index_mobile.html"
+      ],
+      "proposito": "Borrador automático de los formularios de alta/edición (activo, mobiliario, licencia, ticket, persona, espacio, departamento) para no perder lo escrito si se cierra o recarga la página; nunca guarda contraseñas, códigos 2FA, fotos ni base64; incluye la hora y el usuario",
+      "plazo": "Hasta cerrar la pestaña; máximo 24 horas; se borra al guardar, descartar, cerrar sesión o vencer la sesión",
+      "mencionEnAviso": "sagae_borrador_"
     }
   ],
   "huellas": {
     "aviso-privacidad.html": {
       "2.0-borrador": "44bfbbcf365cfe072e923c5f58c85fdb0175e83a789c870f10e6d9f262936d06",
       "2.1-borrador": "3541b19380112f495bd89abe54fb65a52968f516997740d852fbdf1cbe3c1f1c",
-      "2.2-borrador": "5d61d8a3cec799270fdcf132404e992d3a70fbf1a6ad4b0b533b73be7a7a2597"
+      "2.2-borrador": "5d61d8a3cec799270fdcf132404e992d3a70fbf1a6ad4b0b533b73be7a7a2597",
+      "2.3-borrador": "0c53e98e43f99f94c9b0550c265b2f9c4b01aa56464c337d9982b40348b9e5ea"
     },
     "terminos-de-uso.html": {
       "1.0-borrador": "8b86c20d28ad67d9c4a35a6dced869255dd6e87dd7714dcffb7856a82e737b94",

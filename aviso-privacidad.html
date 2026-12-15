@@ -7,7 +7,7 @@
   <meta name="referrer" content="strict-origin-when-cross-origin">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="theme-color" content="#0B1B30">
-<meta name="sagae-version-aviso" content="2.2-borrador">
+<meta name="sagae-version-aviso" content="2.3-borrador">
 <link rel="icon" type="image/png" href="icons/icon-96.png">
 <title>Aviso de Privacidad — SAGAE</title>
 <style>
@@ -56,9 +56,9 @@ a{color:#1B4F8A;}
 <div class="wrap">
   <div class="card">
     <h1>Aviso de Privacidad — <span class="js-inst">la institución</span></h1>
-    <div class="meta">Versión <span id="version">2.2-borrador</span> · Fecha de esta versión: <span id="fechaVersion">26 de noviembre de 2026</span> · Conforme a la Ley 81 de 2019 y el Decreto Ejecutivo 285 de 2021 de la República de Panamá</div>
+    <div class="meta">Versión <span id="version">2.3-borrador</span> · Fecha de esta versión: <span id="fechaVersion">15 de diciembre de 2026</span> · Conforme a la Ley 81 de 2019 y el Decreto Ejecutivo 285 de 2021 de la República de Panamá</div>
 
-    <div class="borrador"><strong>Borrador en revisión.</strong> Esta versión (2.2-borrador) está pendiente de revisión por un abogado panameño y no constituye asesoría legal. Lo marcado como <span class="pendiente">[VERIFICAR CON ABOGADO]</span> o <span class="pendiente">[PENDIENTE]</span> aún debe confirmarse antes de su publicación definitiva.</div>
+    <div class="borrador"><strong>Borrador en revisión.</strong> Esta versión (2.3-borrador) está pendiente de revisión por un abogado panameño y no constituye asesoría legal. Lo marcado como <span class="pendiente">[VERIFICAR CON ABOGADO]</span> o <span class="pendiente">[PENDIENTE]</span> aún debe confirmarse antes de su publicación definitiva.</div>
 
     <div class="resumen">
       <h2>Lo esencial</h2>
@@ -145,9 +145,10 @@ a{color:#1B4F8A;}
       <tr><td><code>sagae_portal_device</code>: identificador aleatorio del dispositivo (no contiene tu nombre ni tu correo)</td><td>Portal público de reportes · <code>localStorage</code></td><td>Limitar los envíos desde un mismo dispositivo para evitar spam. Solo se usa en reportes con nombre; los anónimos usan un identificador aleatorio por envío y no lo leen ni lo crean.</td><td>No vence solo: permanece hasta que borres los datos del sitio en tu navegador.</td></tr>
       <tr><td><code>sagae_rl</code>: contador de reportes enviados y hora de reinicio (máximo 3 cada 5 minutos)</td><td>Portal público de reportes · <code>sessionStorage</code></td><td>Limitar la cantidad de reportes por sesión.</td><td>Hasta que cierres la pestaña (y la ventana de 5 minutos se reinicia sola).</td></tr>
       <tr><td><code>sagae_mobile_cache</code>: copia de los tickets y equipos (incluye nombres y correos que contengan), marcada con el usuario dueño</td><td>App móvil del personal técnico · <code>localStorage</code></td><td>Poder trabajar con mala conexión.</td><td>Se borra al cerrar sesión o al vencer la sesión (30 minutos sin actividad) y, como máximo, a los 7 días. Si entra otro usuario en el mismo teléfono, se descarta.</td></tr>
+      <tr><td><code>sagae_borrador_*</code>: copia temporal de lo que escribes en un formulario de alta o edición (activo, mobiliario, licencia, ticket, persona, espacio, departamento), con la hora y tu usuario. Puede incluir los datos personales que escribas en ese formulario (por ejemplo, el nombre o el correo de una persona). <strong>Nunca</strong> guarda contraseñas, códigos de verificación en dos pasos ni fotos</td><td>Portal del personal y app móvil · <code>sessionStorage</code> (solo la pestaña actual)</td><td>Que no pierdas lo escrito si se cierra la ventana o se recarga la página por error: al volver a abrir el formulario se te ofrece «Recuperar» o «Descartar».</td><td>Hasta que cierres la pestaña y, como máximo, 24 horas. Se borra al guardar el formulario, al pulsar «Descartar», al cerrar sesión y al vencer la sesión.</td></tr>
       <tr><td>Archivos del programa (páginas, íconos, logos, librerías, <code>config.js</code> y este aviso) en las cachés <code>sagae-static-v4.0</code> y <code>sagae-mobile-v4.0</code></td><td>App móvil instalada · caché del <em>service worker</em></td><td>Que la app abra más rápido y funcione sin señal. No contienen datos personales; los datos del sistema nunca se guardan aquí.</td><td>Hasta que se publique una versión nueva del programa (que reemplaza la anterior) o desinstales la app / borres los datos del sitio.</td></tr>
     </table></div>
-    <p>La <strong>sesión</strong> del personal (usuario y clave de sesión) <strong>no se guarda en el navegador</strong>: vive solo en la memoria de la pestaña y desaparece al cerrarla o recargar. El portal de escritorio del personal no guarda nada en <code>localStorage</code> ni <code>sessionStorage</code>.</p>
+    <p>La <strong>sesión</strong> del personal (usuario y clave de sesión) <strong>no se guarda en el navegador</strong>: vive solo en la memoria de la pestaña y desaparece al cerrarla o recargar. El portal de escritorio del personal no guarda nada en <code>localStorage</code>; en <code>sessionStorage</code> solo guarda el borrador temporal de formularios descrito en la tabla anterior.</p>
 
     <p><strong>Identificador del dispositivo del portal.</strong> El portal público envía <code>sagae_portal_device</code> al servidor <strong>únicamente para limitar envíos</strong> (anti-spam): el servidor lo usa en un contador temporal que se borra solo a la hora y <strong>no lo guarda junto al reporte</strong>, por lo que no permite relacionar un reporte anónimo con otros reportes.</p>
 

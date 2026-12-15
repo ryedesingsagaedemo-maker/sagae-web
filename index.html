@@ -2954,9 +2954,9 @@ function _updateQueueBadge(){
 // Compatibilidad: si el servidor no entrega `lect` (servidor v13), se sigue usando `session=` como antes.
 let _lectTok=null, _lectSes=null, _lectT=0, _lectProm=null, _lectVisto=false;
 // _lectVisto: en ESTA sesión el servidor entregó `lect` al menos una vez. Si es así, nunca se vuelve a session= en la URL.
-function _limpiarLecturas(){ _fotoCache.clear(); _fotoBytes=0; _lectTok=null; _lectSes=null; _lectT=0; _lectVisto=false; } // al iniciar, cerrar o expirar la sesión
+function _limpiarLecturas(conservarBorradorDe){ _fotoCache.clear(); _fotoBytes=0; _lectTok=null; _lectSes=null; _lectT=0; _lectVisto=false; try{ _g6LimpiarTodo(conservarBorradorDe); if(!conservarBorradorDe) _g7Soltar(); }catch(e){} } // al iniciar, cerrar o expirar la sesión (R4b: también borra los borradores del formulario, salvo los del mismo usuario al iniciar)
 function _guardarLect(r, nueva){
-  if(nueva) _limpiarLecturas();
+  if(nueva) _limpiarLecturas(session && session.username); // al iniciar se conservan los borradores del MISMO usuario (recargar la página no los pierde)
   if(r && r.lect && session && session.token){ _lectTok=String(r.lect); _lectSes=session.token; _lectT=Date.now(); _lectVisto=true; }
 }
 function _renovarLect(){
@@ -3200,7 +3200,7 @@ function _generarRequestId(){
 // respuesta) y luego pregunta el resultado real con un GET, que sí es
 // legible. El servidor guarda el resultado bajo el mismo _requestId
 // durante 60 segundos (ver enviarRespuesta_ en el backend).
-async function apiPostAsync(sheet, action, payload, timeoutMs=60000){
+async function apiPostAsync(sheet, action, payload, timeoutMs=60000, opts){
   const requestId = _generarRequestId();
   // _sessionToken: sin él, cualquier acción autenticada (insert/update) era
   // rechazada con SESSION_INVALID. _opId: hace que un reintento del usuario
@@ -3212,8 +3212,10 @@ async function apiPostAsync(sheet, action, payload, timeoutMs=60000){
   fetch(API, {
     method:'POST', mode:'no-cors',
     headers:{'Content-Type':'application/json'},
-    body: JSON.stringify({sheet, action, payload: securePayload})
+    body: JSON.stringify({sheet, action, payload: securePayload}),
+    keepalive: !!(opts && opts.keepalive) // R4b (G7): al cerrar la página el navegador termina el envío
   }).catch(()=>{});
+  if(opts && opts.keepalive) return {ok:true, _keepalive:true}; // sin sondeo: la página se está cerrando
 
   // Espera inicial: el servidor necesita al menos ~1s para procesar.
   // Sondear antes solo genera ejecuciones que devuelven "pending".
@@ -3761,7 +3763,7 @@ async function doLogin(){
       // hoja mal formada, etc.) — NO es un problema de credenciales y
       // NO debe contarse como intento fallido. Se muestra tal cual para
       // poder diagnosticarlo, en vez de ocultarlo detrás de "clave incorrecta".
-      err.textContent='⚠ Error inesperado del servidor: '+(resp && resp.error ? resp.error : 'sin detalle')+'. Repórtalo para revisión.';
+      err.textContent='⚠ '+_textoErr(resp,'No se pudo iniciar sesión. Intenta de nuevo; si se repite, avisa al administrador.');
     }
     err.style.display='block';
   }
@@ -3874,7 +3876,8 @@ async function _completarLoginExitoso_(resp, err){
   iniciarControlSesionUnica(); // ahora solo hace session_check periódico
 }
 
-function doLogout(){
+async function doLogout(){
+  try{ if(_g7Pend.size) await _g7EnviarYa(); }catch(e){} // R4b (G7): lo que esté en espera (eliminar + Deshacer) se envía ANTES de cerrar la sesión
   if(session && session.token){
     apiPostAsync(null,'cerrar_sesion',{_sessionToken:session.token}).catch(()=>{});
   }
@@ -4020,7 +4023,7 @@ async function adminResetear2FA(){
     const er = resp && resp.error;
     const msg = er==='FORBIDDEN' ? 'Solo un administrador puede restablecer la verificación en dos pasos.'
               : er==='NOT_FOUND' ? 'No se encontró ese usuario.'
-              : (resp && resp.message) || er || 'Sin respuesta del servidor. Intenta de nuevo.';
+              : _textoErr(resp,'Sin respuesta del servidor. Intenta de nuevo.');
     showToast('⚠ No se pudo restablecer: '+msg,'error');
     return;
   }
@@ -4104,7 +4107,7 @@ function renderUsuarios(){
       <span>✉ ${_escHtml(sEmail)}</span><span>📞 ${_escHtml(sTel)}</span>
       <span>🏢 ${_escHtml(sDepto)}</span>
       <span style="color:var(--text3);font-size:10px">Usuario: <strong>${_escHtml(sUsername)}</strong></span>
-      <span style="color:var(--text3);font-size:10px">Último acceso: ${_escHtml(u.ultimoAcceso||'Nunca')}</span>
+      <span style="color:var(--text3);font-size:10px">Último acceso: ${_escHtml(fmtFechaPa(u.ultimoAcceso,true)||'Nunca')}</span>
     </div>
     ${per.usuarios?`<div style="display:flex;gap:6px;margin-top:4px">
       <button class="btn btn-p" style="flex:1;font-size:11px" onclick="openUsuario('${_jsArg(sUsername)}')">✎ Editar</button>
@@ -4140,7 +4143,7 @@ async function renderMiPerfil(){
       <div class="det-field"><div class="det-fl">Correo</div><div class="det-fv">${_escHtml(u.email||'—')}</div></div>
       <div class="det-field"><div class="det-fl">Teléfono</div><div class="det-fv">${_escHtml(u.tel||'—')}</div></div>
       <div class="det-field"><div class="det-fl">Departamento</div><div class="det-fv">${_escHtml(u.depto||'—')}</div></div>
-      <div class="det-field"><div class="det-fl">Último acceso</div><div class="det-fv">${_escHtml(u.ultimoAcceso||'—')}</div></div>
+      <div class="det-field"><div class="det-fl">Último acceso</div><div class="det-fv">${_escHtml(fmtFechaPa(u.ultimoAcceso,true)||'—')}</div></div>
     </div>
     <div><div class="sec-title">Cambiar mi contraseña</div>
       <div class="f-row"><div class="f-lbl">Contraseña actual</div>
@@ -4346,7 +4349,7 @@ function enr2faSalir(){
 function _msgPass2FA(resp){
   if(resp && resp.error==='PASSWORD_ACTUAL_INCORRECTA') return 'La contraseña actual no es correcta.';
   if(resp && resp.error==='BLOCKED') return resp.message || 'Demasiados intentos. Espera 15 minutos e intenta de nuevo.';
-  return (resp&&resp.message) || 'No se pudo completar. Intenta de nuevo.';
+  return _textoErr(resp,'No se pudo completar. Intenta de nuevo.');
 }
 function desactivar2FA(){
   const el = document.getElementById('perfil-2fa-pass');
@@ -4386,7 +4389,7 @@ function _msgErrCambioPass(resp){
   if(er==='BLOCKED') return (resp.message) || 'Demasiados intentos. Espera unos minutos e intenta de nuevo.';
   if(er==='TIMEOUT'||er==='NETWORK') return (resp.message) || 'No se pudo conectar con el servidor. Intenta de nuevo.';
   if(er==='SESSION_INVALID') return 'Tu sesión expiró. Vuelve a iniciar sesión.';
-  return (resp && resp.message) || er || 'Sin respuesta del servidor. Intenta de nuevo.';
+  return _textoErr(resp,'Sin respuesta del servidor. Intenta de nuevo.');
 }
 async function _enviarCambioPass(actual,p1,p2){
   if(!actual) return 'Escribe tu contraseña actual.';
@@ -4495,7 +4498,7 @@ async function _aceptarTerminosWeb(){
 function _msgErrTerminos(resp){
   if(!resp) return 'Sin respuesta del servidor. Intenta de nuevo.';
   if(resp.error==='SESSION_INVALID') return 'Tu sesión expiró. Cierra la sesión e inicia de nuevo.';
-  return _MSG_ERR_SERVIDOR[resp.error] || resp.message || resp.error || 'Sin respuesta del servidor. Intenta de nuevo.';
+  return _textoErr(resp,'Sin respuesta del servidor. Intenta de nuevo.');
 }
 async function _guardarCambioForzado(){
   const err=document.getElementById('fp-err'),btn=document.getElementById('fp-btn');
@@ -4956,7 +4959,7 @@ async function tomarTicket(codigo){
     renderAll();
     showToast('⚠ Otra persona modificó el ticket '+codigo+' al mismo tiempo. Se cargó la versión nueva: revisa y vuelve a tomarlo.','error');
   } else {
-    showToast('⚠ No se pudo guardar. '+(_MSG_ERR_SERVIDOR[resultado.error]||'Verifica tu conexión.'),'error');
+    showToast('⚠ No se pudo guardar. '+_textoErr(resultado,'Verifica tu conexión.'),'error');
   }
 }
 
@@ -4974,7 +4977,7 @@ function renderTicketHistorial(t){
       <div style="flex:1">
         <div style="font-size:12px;font-weight:700;color:#1B3A6B">${_escHtml(h.tipo||'Evento')}</div>
         <div style="font-size:11px;color:var(--text2);margin-top:2px;white-space:pre-wrap">${_escHtml(h.desc||'')}</div>
-        <div style="font-size:10px;color:var(--text3);margin-top:3px">${_escHtml(h.fecha||'')}${_escHtml(h.usuario?' · '+sanitizeHTML(h.usuario):'')}</div>
+        <div style="font-size:10px;color:var(--text3);margin-top:3px">${_escHtml(fmtFechaPa(h.fecha,true))}${_escHtml(h.usuario?' · '+sanitizeHTML(h.usuario):'')}</div>
       </div>
     </div>`;
   }).join('') : '<div style="font-size:12px;color:var(--text3);padding:8px 0">Sin eventos registrados todavía.</div>';
@@ -5183,7 +5186,7 @@ function _renderGaleriaFotosAdmin(fotosRaw){
       <div style="flex:1;min-width:0">
         ${bloqueada?'🔒 ':'📷 '}<a href="${_escHtml(_safeUrl(f.url))}" target="_blank" style="color:var(--navy);font-weight:600">Ver foto ↗</a>
         ${_escHtml(f.nota?' — '+sanitizeHTML(f.nota):'')}
-        <div style="font-size:10px;color:var(--text3);margin-top:2px">${_escHtml(f.fecha||'')}${_escHtml(f.usuario?' · '+sanitizeHTML(f.usuario):'')}${_escHtml(f.estado?' · '+sanitizeHTML(f.estado):'')}</div>
+        <div style="font-size:10px;color:var(--text3);margin-top:2px">${_escHtml(fmtFechaPa(f.fecha,true))}${_escHtml(f.usuario?' · '+sanitizeHTML(f.usuario):'')}${_escHtml(f.estado?' · '+sanitizeHTML(f.estado):'')}</div>
       </div>
       ${(!readOnly && !bloqueada && session && session.rol==='admin')?`<button type="button" class="btn" onclick="quitarFotoTicketAdmin(${i})" style="padding:4px 8px;font-size:11px;white-space:nowrap;">🗑</button>`:''}
     </div>`;
@@ -5431,6 +5434,7 @@ function _pendMarcar(e, estado){ e.estado=estado; e.registros.forEach(r=>{ r._es
 //             alConfirmar:async(res,e)}
 function guardarOptimista(hoja, registro, op){
   op = op||{};
+  if(op.fvClave) _g6Borrar(op.fvClave); // R4b (G6): se envió: el borrador del formulario ya no hace falta
   const regs = op.registros || [registro];
   const key = op.key || ('g'+Date.now().toString(36)+(++_pendSeq));
   const e = {key, hoja, registro:regs[0], registros:regs, op, estado:'guardando', enviando:false,
@@ -5570,6 +5574,13 @@ function saveTicket(){
         _fvMarcar('et-reap-motivo','Indica el motivo de la reapertura (mínimo 5 caracteres).');
         showToast('Falta el motivo de la reapertura.','error');
         document.getElementById('et-reap-motivo').focus();
+        return;
+      }
+      // R4b (G7): reabrir pide escribir el código del ticket
+      if(window._g7ReabOk!==editId){
+        _g7PedirCodigo({titulo:'Reabrir ticket',texto:'Vas a reabrir el ticket cerrado «'+(_t0.titulo||editId)+'».',codigo:editId,boton:'Reabrir'}).then(ok=>{
+          if(ok){ window._g7ReabOk=editId; try{ saveTicket(); }finally{ window._g7ReabOk=null; } }
+        });
         return;
       }
     }
@@ -5837,29 +5848,49 @@ function openDelete(type,id){
   document.getElementById('mod-delete').classList.add('open');
 }
 
+// R4b (G7): eliminar = escribir el código + «Deshacer» 10 s. El cambio se ve al instante en la lista; el envío al servidor
+// se hace a los 10 s (o de inmediato si se cierra/recarga la página: fetch con keepalive). Si el envío falla, el registro vuelve a la lista.
+// o: {reg, hoja, titulo, texto, evento?, payload?(reg), render(), alSalir?(), alOk?()}
+async function _g7Eliminar(o){
+  const reg=o.reg; if(!reg) return false;
+  const ok=await _g7PedirCodigo({titulo:o.titulo||'Eliminar registro',texto:o.texto||'',codigo:reg.codigo,boton:'Eliminar'});
+  if(!ok) return false;
+  const copia=(r)=>{ const c={...r}; ['historial','instalaciones'].forEach(k=>{ if(Array.isArray(c[k])) c[k]=c[k].slice(); }); return c; };
+  const base=copia(reg), estPrev=reg.estado, histPrev=reg.historial;
+  reg.estado='eliminado';
+  if(o.evento) reg.historial=[...parseHist(reg.historial),o.evento];
+  reg._estadoGuardado='g7'; // la lectura incremental no lo pisa mientras espera
+  const cuerpo=()=>{ const p=o.payload?o.payload(reg):reg; return p; };
+  closeModals(); o.render(); if(o.alSalir) o.alSalir();
+  _g7Diferir({
+    rotulo:'Eliminado '+reg.codigo,
+    revertir:()=>{ reg.estado=estPrev; reg.historial=histPrev; delete reg._estadoGuardado; o.render(); },
+    enviar:async()=>{ delete reg._estadoGuardado; await _guardarConfirmado(o.hoja,'update',cuerpo(),{base}); },
+    keepalive:()=>{ const p={...cuerpo()}; delete p._pendKey; delete p._estadoGuardado; apiPostAsync(o.hoja,'update',p,0,{keepalive:true}); },
+    alOk:()=>{ if(o.alOk) o.alOk(); }
+  });
+  return true;
+}
 async function confirmDelete(){
   const motivo=document.getElementById('del-motivo').value.trim();if(!motivo){alert('El motivo es obligatorio.');return;}
   const{type,id}=pendingDelete;
+  const evento=()=>({tipo:'Eliminación lógica',desc:`Eliminado por ${session.nombre}. Motivo: ${motivo}`,fecha:ts(),usuario:session.nombre,color:'red'});
   if(type==='activo'){
     const a=activos.find(x=>x.codigo===id);if(!a)return;
-    const _bA={...a,historial:(a.historial||[]).slice()};const _estPrevA=a.estado;a.estado='eliminado';a.historial=a.historial||[];a.historial.push({tipo:'Eliminación lógica',desc:`Eliminado por ${session.nombre}. Motivo: ${motivo}`,fecha:ts(),usuario:session.nombre,color:'red'});
-    try{await _guardarConfirmado('activos','update',a,{base:_bA});}catch(e){a.estado=_estPrevA;a.historial.pop();showToast('⚠ No se pudo eliminar: '+e.message,'error');return;}audit('ELIMINAR','Activo',a.codigo,`Por ${session.nombre}. Motivo: ${motivo}`);
+    await _g7Eliminar({reg:a,hoja:'activos',titulo:'Eliminar activo',texto:'«'+(a.nombre||a.codigo)+'». Podrás deshacerlo durante 10 segundos.',evento:evento(),
+      render:()=>renderAll(),alSalir:()=>go('activos',document.getElementById('nav-activos')),
+      alOk:()=>{ audit('ELIMINAR','Activo',a.codigo,`Por ${session.nombre}. Motivo: ${motivo}`); showToast('Activo eliminado','success'); }});
   }else if(type==='mobiliario'){
     const m=mobiliario.find(x=>x.codigo===id);if(!m)return;
-    const hist=[...parseHist(m.historial),{tipo:'Eliminación lógica',desc:`Eliminado por ${session.nombre}. Motivo: ${motivo}`,fecha:ts(),usuario:session.nombre,color:'red'}];
-    const res=await apiPostAsync('mobiliario','update',{...m,estado:'eliminado',historial:hist},60000);
-    if(!res||res.ok===false){showToast('⚠ No se pudo eliminar: '+((res&&(res.message||res.error))||'sin respuesta'),'error');return;}
-    m.estado='eliminado';m.historial=hist;
-    audit('ELIMINAR','Mobiliario',m.codigo,`Por ${session.nombre}. Motivo: ${motivo} — ${m.nombre}`);
-    closeModals();renderMobiliario();renderDash();go('mobiliario',document.getElementById('nav-mobiliario'));
-    showToast('Elemento eliminado','success');
-    return;
+    await _g7Eliminar({reg:m,hoja:'mobiliario',titulo:'Eliminar mobiliario',texto:'«'+(m.nombre||m.codigo)+'». Podrás deshacerlo durante 10 segundos.',evento:evento(),
+      render:()=>{ renderMobiliario(); renderDash(); },alSalir:()=>go('mobiliario',document.getElementById('nav-mobiliario')),
+      alOk:()=>{ audit('ELIMINAR','Mobiliario',m.codigo,`Por ${session.nombre}. Motivo: ${motivo} — ${m.nombre}`); showToast('Elemento eliminado','success'); }});
   }else{
     const t=tickets.find(x=>x.codigo===id);if(!t)return;
-    const _bT={...t,historial:(t.historial||[]).slice()};const _estPrevT=t.estado;t.estado='eliminado';t.historial=t.historial||[];t.historial.push({tipo:'Eliminación lógica',desc:`Eliminado por ${session.nombre}. Motivo: ${motivo}`,fecha:ts(),usuario:session.nombre,color:'red'});
-    try{await _guardarConfirmado('tickets','update',t,{base:_bT});}catch(e){t.estado=_estPrevT;t.historial.pop();showToast('⚠ No se pudo eliminar: '+e.message,'error');return;}audit('ELIMINAR','Ticket',t.codigo,`Por ${session.nombre}. Motivo: ${motivo}`);
+    await _g7Eliminar({reg:t,hoja:'tickets',titulo:'Eliminar ticket',texto:'«'+(t.titulo||t.codigo)+'». Podrás deshacerlo durante 10 segundos.',evento:evento(),
+      render:()=>renderAll(),
+      alOk:()=>{ audit('ELIMINAR','Ticket',t.codigo,`Por ${session.nombre}. Motivo: ${motivo}`); showToast('Ticket eliminado','success'); }});
   }
-  closeModals();renderAll();if(type==='activo')go('activos',document.getElementById('nav-activos'));
 }
 
 function openMant(){
@@ -6414,13 +6445,13 @@ function showDetalle(id){
                 '<strong style="color:#1D9E75">'+(_escHtml(h.asignadoNuevo||'—'))+'</strong>' +
               '</div>' +
               (h.deptoAntes!==h.deptoNuevo?'<div style="font-size:11px;color:#64748B;margin-top:3px">Departamento: '+(_escHtml(h.deptoAntes||'—'))+' → '+(_escHtml(h.deptoNuevo||'—'))+'</div>':'') +
-              '<div style="font-size:10px;color:var(--text3);margin-top:3px">'+(_escHtml(h.fecha||''))+' · Registrado por: '+(_escHtml(h.usuario||'—'))+'</div>' +
+              '<div style="font-size:10px;color:var(--text3);margin-top:3px">'+(_escHtml(fmtFechaPa(h.fecha,true)))+' · Registrado por: '+(_escHtml(h.usuario||'—'))+'</div>' +
             '</div>' +
           '</div>';
         }
         return '<div class="hist-item"><div class="hist-dot '+(_escHtml(h.color||''))+'"></div>' +
           '<div><div style="font-size:12px;color:var(--text)"><strong>'+_escHtml(h.tipo)+'</strong> — '+_escHtml(h.desc)+'</div>' +
-          '<div style="font-size:10px;color:var(--text3);margin-top:2px">'+(_escHtml(h.fecha||''))+' · '+(_escHtml(h.usuario||'—'))+(_escHtml(h.tec&&h.tec!==h.usuario?' · Técnico: '+h.tec:''))+(_escHtml(h.costo?' · $'+h.costo:''))+'</div></div>' +
+          '<div style="font-size:10px;color:var(--text3);margin-top:2px">'+(_escHtml(fmtFechaPa(h.fecha,true)))+' · '+(_escHtml(h.usuario||'—'))+(_escHtml(h.tec&&h.tec!==h.usuario?' · Técnico: '+h.tec:''))+(_escHtml(h.costo?' · $'+h.costo:''))+'</div></div>' +
           '</div>';
       }).join('')}
     </div>
@@ -6490,7 +6521,7 @@ function showDetalleMob(codigo){
       ${(mobiliarioActual.historial||[]).map(h=>
         '<div class="hist-item"><div class="hist-dot '+(_escHtml(h.color||''))+'"></div>' +
         '<div><div style="font-size:12px;color:var(--text)"><strong>'+_escHtml(h.tipo||'')+'</strong> — '+_escHtml(h.desc||'')+'</div>' +
-        '<div style="font-size:10px;color:var(--text3);margin-top:2px">'+(_escHtml(h.fecha||''))+' · '+_escHtml(h.usuario||'—')+'</div></div>' +
+        '<div style="font-size:10px;color:var(--text3);margin-top:2px">'+(_escHtml(fmtFechaPa(h.fecha,true)))+' · '+_escHtml(h.usuario||'—')+'</div></div>' +
         '</div>'
       ).join('') || '<div style="font-size:12px;color:var(--text3);padding:8px 0">Sin eventos registrados.</div>'}
     </div>
@@ -7388,7 +7419,7 @@ function repHojaVida(el, ts){
           <div style="flex:1">
             <div style="font-size:12px;font-weight:600;color:var(--text)">${_escHtml(h.tipo||"")}</div>
             <div style="font-size:12px;color:var(--text2);margin-top:2px">${_escHtml(h.desc||"")}</div>
-            <div style="font-size:10px;color:var(--text3);margin-top:2px">${_escHtml(h.fecha||'')} · ${_escHtml(h.usuario||'—')}${_escHtml(h.tec&&h.tec!==h.usuario?' · Técnico: '+h.tec:'')}${_escHtml(h.costo?' · Costo: $'+h.costo:'')}</div>
+            <div style="font-size:10px;color:var(--text3);margin-top:2px">${_escHtml(fmtFechaPa(h.fecha,true))} · ${_escHtml(h.usuario||'—')}${_escHtml(h.tec&&h.tec!==h.usuario?' · Técnico: '+h.tec:'')}${_escHtml(h.costo?' · Costo: $'+h.costo:'')}</div>
           </div>
         </div>`).join('')}
       </div>
@@ -7767,7 +7798,7 @@ function repMantenimientos(el, ts){
       <div class="tbl-wrap"><table>
         <thead><tr><th>Fecha</th><th>Activo</th><th>Tipo activo</th><th>Depto</th><th>Tipo mant.</th><th>Descripción</th><th>Técnico</th><th>Costo</th></tr></thead>
         <tbody>${todos.map(m=>`<tr>
-          <td style="font-size:10px;white-space:nowrap">${_escHtml(m.fecha||'—')}</td>
+          <td style="font-size:10px;white-space:nowrap">${_escHtml(fmtFechaPa(m.fecha,true)||'—')}</td>
           <td><div class="code-cell">${_escHtml(m.activoCodigo)}</div><div style="font-size:11px;font-weight:600">${_escHtml(m.activoNombre)}</div></td>
           <td style="font-size:10px">${_escHtml(m.activoTipo)}</td>
           <td style="font-size:10px">${_escHtml(m.activoDepto)}</td>
@@ -7944,7 +7975,7 @@ async function imprimirExpedienteTicket(codigo){
       <div class="exp-item-dot" style="background:${_escHtml(e.color)}"></div>
       <div class="exp-item-body">
         <div class="exp-item-tipo">${_escHtml(e.tipo)}</div>
-        <div class="exp-item-meta">${_escHtml(e.fecha)} · ${_escHtml(e.usuario)}</div>
+        <div class="exp-item-meta">${_escHtml(fmtFechaPa(e.fecha,true))} · ${_escHtml(e.usuario)}</div>
         ${e.desc?`<div class="exp-item-desc">${_escHtml(e.desc)}</div>`:''}
         ${(!e.foto && e.sinPermiso)?`<div style="font-size:8pt;color:#6B7280;">🔒 Foto sin permiso: tu cuenta no puede ver las fotos de este módulo.</div>`:''}
         ${e.foto?`<img class="exp-item-foto" src="${_escHtml(_safeUrl(e.foto))}" onerror="this.style.display='none';this.nextElementSibling.style.display='block';"><div style="display:none;font-size:8pt;color:#B91C1C;">⚠ La foto no se pudo cargar. Ábrela directamente: <a href="${_escHtml(_safeUrl(e.fotoOriginal))}">${_escHtml(e.fotoOriginal)}</a></div>`:''}
@@ -8039,7 +8070,7 @@ async function imprimirExpedienteActivo(codigo){
       <div class="exp-item-dot" style="background:${_escHtml(COLOR_DOT[h.color]||COLOR_DOT.gray)}"></div>
       <div class="exp-item-body">
         <div class="exp-item-tipo">${_escHtml(h.tipo||'Evento')}</div>
-        <div class="exp-item-meta">${_escHtml(h.fecha||'')} · ${_escHtml(h.usuario||h.tec||'—')}</div>
+        <div class="exp-item-meta">${_escHtml(fmtFechaPa(h.fecha,true))} · ${_escHtml(h.usuario||h.tec||'—')}</div>
         ${h.desc?`<div class="exp-item-desc">${_escHtml(h.desc)}</div>`:''}
         ${(h._fotosConDatos||[]).map(f=>
           f.dataUrl
@@ -9004,6 +9035,261 @@ fvRegistrar('usuario',{hoja:'usuarios',
   anterior:()=>{ const id=document.getElementById('eu-id').value; return id ? (usuarios.find(x=>x.username===id)||null) : null; },
   abierto:()=>document.getElementById('mod-usuario').classList.contains('open')});
 
+/* ═══════════════ R4b (sw v4.8) · G6 borrador · G7 confirmar/deshacer · G8 mensajes · G9 fechas ═══════════════ */
+
+/* ── G9: fechas y horas siempre en hora de Panamá ──
+   Texto 'aaaa-mm-dd hh:mm:ss' (lo que escribe el servidor) YA está en hora de Panamá: no se desplaza.
+   Fechas ISO con zona (…Z o +hh:mm) se convierten a America/Panama. Otros formatos (p. ej. los de ts()) se muestran tal cual. */
+const _FPA_FMT = (typeof Intl!=='undefined') ? new Intl.DateTimeFormat('es-PA',{timeZone:'America/Panama',day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit',hour12:false}) : null;
+function _fpaPartes(f, d){
+  try{
+    const p={}; f.formatToParts(d).forEach(x=>{ p[x.type]=x.value; });
+    return p;
+  }catch(e){ return null; }
+}
+function fmtFechaPa(valor, conHora){
+  if(valor===null || valor===undefined) return '';
+  const s=String(valor).trim();
+  if(!s) return '';
+  try{
+    let m=/^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?)?$/.exec(s);
+    if(m){ // sin zona: ya es hora de Panamá
+      const f=m[3]+'/'+m[2]+'/'+m[1];
+      return (conHora && m[4]!==undefined) ? f+' '+m[4]+':'+m[5] : f;
+    }
+    if(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})$/.test(s)){ // con zona: se convierte
+      const d=new Date(s); if(isNaN(d.getTime()) || !_FPA_FMT) return s;
+      const p=_fpaPartes(_FPA_FMT,d); if(!p) return s;
+      const hh=(p.hour==='24')?'00':p.hour;
+      const f=p.day+'/'+p.month+'/'+p.year;
+      return conHora ? f+' '+hh+':'+p.minute : f;
+    }
+  }catch(e){}
+  return s;
+}
+
+/* ── G8: texto de un error del servidor (una sola tabla: _MSG_ERR_SERVIDOR) ── */
+function _g8Conteos(res){
+  const c=(res && (res.conteos||res.dependencias))||res||{}; const t=[];
+  [['activos','activo(s)'],['mobiliario','de mobiliario'],['tickets','ticket(s)'],['licencias','licencia(s)'],['personas','persona(s)'],['espacios','espacio(s)'],['usuarios','usuario(s)'],['departamentos','departamento(s)']].forEach(p=>{
+    const n=Number(c[p[0]]); if(isFinite(n) && n>0) t.push(n+' '+p[1]);
+  });
+  return t.join(', ');
+}
+function _textoErr(res, porDefecto){
+  const gen=porDefecto||'No se pudo completar la acción. Intenta de nuevo.';
+  try{
+    if(!res || typeof res!=='object') return porDefecto||'No hubo respuesta del servidor. Revisa tu conexión e intenta de nuevo.';
+    const c=String(res.error||'');
+    if(c==='VALIDACION' && res.campos && typeof res.campos==='object' && Object.keys(res.campos).length && typeof _fvTextoCampos==='function') return _fvTextoCampos(res.campos);
+    if(c==='TIMEOUT') return 'sin confirmar por tiempo agotado: revise la lista ANTES de repetir (pudo guardarse)';
+    if(c && Object.prototype.hasOwnProperty.call(_MSG_ERR_SERVIDOR,c)){
+      let t=_MSG_ERR_SERVIDOR[c];
+      if(c==='STOCK_INSUFICIENTE' && res.disponible!==undefined && isFinite(Number(res.disponible))) t+=' Disponible: '+Number(res.disponible)+'.';
+      if(c==='DEPENDENCIAS' || c==='EN_USO'){ const k=_g8Conteos(res); if(k) t+=' Lo usan: '+k+'.'; }
+      return t;
+    }
+    if(c) return 'No se pudo completar la acción. Intenta de nuevo; si se repite, avisa al administrador (código '+c.replace(/[^A-Za-z0-9_]/g,'').slice(0,40)+').';
+    return res.message ? String(res.message) : gen;
+  }catch(e){ return gen; }
+}
+
+/* ── G6: borrador automático del formulario (sessionStorage; nunca contraseñas, 2FA, fotos ni base64) ──
+   Clave: sagae_borrador_<formulario>_<codigo|nuevo>. Dura mientras la pestaña esté abierta y 24 h como máximo.
+   Se borra al guardar, al descartar, al cerrar o expirar la sesión y en _limpiarLecturas(). */
+const _G6_PREF='sagae_borrador_', _G6_TTL=24*3600*1000;
+const _G6_MODAL={activo:'mod-activo',ticket:'mod-ticket',mob:'mod-mob',lic:'mod-licencia',persona:'mod-persona',espacio:'mod-espacio',depto:'mod-departamento'};
+const _g6Cod={}, _g6Tm={}, _g6Ids_={};
+let _g6Aplicando=false;
+function _g6Sub(f,cod){ return f+'_'+(cod||'nuevo'); }
+function _g6Leer(f,cod){ try{ return sessionStorage.getItem(_G6_PREF+_g6Sub(f,cod)); }catch(e){ return null; } }
+function _g6Poner(f,cod,v){ try{ sessionStorage.setItem(_G6_PREF+_g6Sub(f,cod), v); }catch(e){} }
+function _g6Quitar(f,cod){ try{ sessionStorage.removeItem(_G6_PREF+_g6Sub(f,cod)); }catch(e){} }
+function _g6Ids(f){
+  if(_g6Ids_[f]) return _g6Ids_[f];
+  const cfg=_FV[f], s=new Set();
+  if(cfg){ Object.keys(cfg.campos).forEach(c=>s.add(cfg.campos[c])); (cfg.extras||[]).forEach(i=>s.add(i)); }
+  return (_g6Ids_[f]=s);
+}
+function _g6Borrar(f){ // al guardar: borra el borrador del formulario que estaba abierto
+  try{ clearTimeout(_g6Tm[f]); _g6Tm[f]=0; }catch(e){}
+  _g6Quitar(f,_g6Cod[f]);
+}
+function _g6LimpiarTodo(conservarUsuario){ // cerrar/expirar sesión y _limpiarLecturas(); al iniciar se conserva el del mismo usuario
+  try{
+    Object.keys(_g6Tm).forEach(f=>{ clearTimeout(_g6Tm[f]); _g6Tm[f]=0; });
+    const subs=[]; for(let i=0;i<sessionStorage.length;i++){ const k=sessionStorage.key(i); if(k && k.indexOf(_G6_PREF)===0) subs.push(k.slice(_G6_PREF.length)); }
+    subs.forEach(sub=>{
+      if(conservarUsuario){ try{ const d=JSON.parse(sessionStorage.getItem(_G6_PREF+sub)); if(d && d.u===conservarUsuario && (Date.now()-d.t)<_G6_TTL) return; }catch(e){} }
+      sessionStorage.removeItem(_G6_PREF+sub);
+    });
+  }catch(e){}
+}
+function _g6Guardar(f){
+  try{
+    const cfg=_FV[f]; if(!cfg || !cfg.abierto || !cfg.abierto()) return;
+    const b=fvBorrador(f), limpio={campos:{},extras:{}};
+    ['campos','extras'].forEach(k=>{
+      Object.keys(b[k]||{}).forEach(c=>{
+        const v=b[k][c];
+        if(typeof v!=='string' || /pass|totp|2fa|clave|token/i.test(c)) return;
+        if(/^\s*data:/i.test(v) || v.length>3000) return; // nunca base64 ni textos enormes
+        limpio[k][c]=v;
+      });
+    });
+    _g6Poner(f,_g6Cod[f], JSON.stringify({t:Date.now(), u:(typeof session!=='undefined'&&session&&session.username)||'', b:limpio}));
+  }catch(e){}
+}
+function _g6Programar(f){ clearTimeout(_g6Tm[f]); _g6Tm[f]=setTimeout(()=>{ _g6Tm[f]=0; _g6Guardar(f); },1000); }
+function _g6Evento(ev){
+  try{
+    if(_g6Aplicando) return;
+    const id=ev.target && ev.target.id; if(!id) return;
+    Object.keys(_G6_MODAL).forEach(f=>{ const cfg=_FV[f]; if(cfg && cfg.abierto && cfg.abierto() && _g6Ids(f).has(id)) _g6Programar(f); });
+  }catch(e){}
+}
+document.addEventListener('input',_g6Evento,true);
+document.addEventListener('change',_g6Evento,true);
+window.addEventListener('pagehide',()=>{ try{ Object.keys(_g6Tm).forEach(f=>{ if(_g6Tm[f]){ clearTimeout(_g6Tm[f]); _g6Tm[f]=0; _g6Guardar(f); } }); }catch(e){} });
+function _g6Hace(ms){
+  const m=Math.floor(ms/60000);
+  if(m<1) return 'menos de 1 min';
+  if(m<60) return m+' min';
+  const h=Math.floor(m/60); return h+' h';
+}
+function _g6QuitarBarra(f){ const b=document.getElementById('g6-barra-'+f); if(b) b.remove(); }
+function _g6Recuperar(f, d){
+  _g6Aplicando=true;
+  try{
+    fvLlenar(f, d.b);
+    const cfg=_FV[f];
+    const ids=_g6Ids(f);
+    ids.forEach(id=>{ const el=document.getElementById(id); if(el){ try{ el.dispatchEvent(new Event('change',{bubbles:true})); }catch(e){} } });
+    fvLlenar(f, d.b); // segunda pasada: las listas dependientes (departamento → espacio) ya tienen sus opciones
+  }catch(e){}
+  _g6Aplicando=false;
+  _g6QuitarBarra(f);
+}
+function _g6Descartar(f){
+  _g6Quitar(f,_g6Cod[f]);
+  _g6QuitarBarra(f);
+}
+function _g6AlAbrir(f){
+  try{
+    _g6QuitarBarra(f);
+    const m=document.getElementById(_G6_MODAL[f]); if(!m || !m.classList.contains('open')) return;
+    let cod=''; try{ cod=String((fvLeer(f)||{}).codigo||''); }catch(e){}
+    _g6Cod[f]=cod;
+    const raw=_g6Leer(f,cod); if(!raw) return;
+    let d=null; try{ d=JSON.parse(raw); }catch(e){}
+    if(!d || !d.b || !d.t || (Date.now()-d.t)>=_G6_TTL || (d.u && typeof session!=='undefined' && session && d.u!==session.username)){ _g6Quitar(f,cod); return; }
+    const bar=document.createElement('div');
+    bar.id='g6-barra-'+f; bar.setAttribute('role','status');
+    bar.style.cssText='background:#FFF8E6;border:1px solid #F0D58A;border-radius:6px;padding:8px 10px;margin:0 0 10px;font-size:12px;display:flex;flex-wrap:wrap;gap:8px;align-items:center;color:#5C4400';
+    const tx=document.createElement('span'); tx.style.flex='1 1 auto';
+    tx.textContent='Hay un borrador de hace '+_g6Hace(Date.now()-d.t)+'.';
+    const bR=document.createElement('button'); bR.type='button'; bR.id='g6-recuperar-'+f; bR.textContent='Recuperar';
+    const bD=document.createElement('button'); bD.type='button'; bD.id='g6-descartar-'+f; bD.textContent='Descartar';
+    [bR,bD].forEach(b=>{ b.style.cssText='border:1px solid #B58900;background:#fff;color:#5C4400;border-radius:5px;padding:5px 10px;font-size:12px;font-weight:600;cursor:pointer'; });
+    bR.onclick=()=>_g6Recuperar(f,d); bD.onclick=()=>_g6Descartar(f);
+    bar.appendChild(tx); bar.appendChild(bR); bar.appendChild(bD);
+    const cuerpo=m.querySelector('.modal-body');
+    if(cuerpo) cuerpo.insertBefore(bar, cuerpo.firstChild);
+    else{ const mod=m.querySelector('.modal'), tit=m.querySelector('.modal-title'); if(mod) mod.insertBefore(bar, tit?tit.nextSibling:mod.firstChild); }
+  }catch(e){}
+}
+(function _g6Observador(){
+  const abiertos={};
+  const rev=(el)=>{
+    if(!el || !el.id) return;
+    Object.keys(_G6_MODAL).forEach(f=>{
+      if(_G6_MODAL[f]!==el.id) return;
+      const ab=el.classList.contains('open');
+      if(ab && !abiertos[f]){ abiertos[f]=true; setTimeout(()=>_g6AlAbrir(f),60); }
+      else if(!ab && abiertos[f]){ abiertos[f]=false; clearTimeout(_g6Tm[f]); _g6Tm[f]=0; _g6QuitarBarra(f); }
+    });
+  };
+  try{
+    new MutationObserver(ms=>{ ms.forEach(m=>rev(m.target)); }).observe(document.body,{attributes:true,attributeFilter:['class'],subtree:true});
+  }catch(e){}
+})();
+
+/* ── G7: confirmar escribiendo el código y «Deshacer» durante 10 s ── */
+const _G7_MS=10000;
+function _g7PedirCodigo(o){
+  return new Promise(resolve=>{
+    const prev=document.activeElement;
+    const ov=document.createElement('div'); ov.id='g7-ov';
+    ov.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:100000;display:flex;align-items:center;justify-content:center;padding:16px';
+    const box=document.createElement('div'); box.setAttribute('role','dialog'); box.setAttribute('aria-modal','true');
+    box.style.cssText='background:#fff;color:#1a1a1a;border-radius:10px;max-width:420px;width:100%;padding:18px;box-shadow:0 10px 40px rgba(0,0,0,.4);font-size:14px;line-height:1.5';
+    const h=document.createElement('div'); h.style.cssText='font-weight:700;font-size:16px;margin-bottom:8px'; h.textContent=o.titulo||'Confirmar acción';
+    const p=document.createElement('div'); p.style.marginBottom='10px'; p.textContent=o.texto||'';
+    const cod=document.createElement('div'); cod.id='g7-codigo-ref'; cod.style.cssText='font-family:monospace;font-weight:700;font-size:16px;margin:6px 0;color:#991B1B'; cod.textContent=o.codigo;
+    const lb=document.createElement('label'); lb.style.cssText='display:block;font-size:12px;margin-bottom:4px'; lb.setAttribute('for','g7-codigo'); lb.textContent='Para confirmar, escribe el código exacto:';
+    const inp=document.createElement('input'); inp.id='g7-codigo'; inp.type='text'; inp.autocomplete='off'; inp.setAttribute('autocapitalize','characters'); inp.spellcheck=false;
+    inp.style.cssText='width:100%;box-sizing:border-box;padding:9px;border:1px solid #bbb;border-radius:6px;font-size:15px;font-family:monospace';
+    const ac=document.createElement('div'); ac.style.cssText='display:flex;gap:8px;justify-content:flex-end;margin-top:14px';
+    const bC=document.createElement('button'); bC.type='button'; bC.id='g7-cancelar'; bC.textContent='Cancelar';
+    const bK=document.createElement('button'); bK.type='button'; bK.id='g7-confirmar'; bK.textContent=o.boton||'Confirmar'; bK.disabled=true;
+    bC.style.cssText='padding:9px 14px;border:1px solid #bbb;background:#fff;border-radius:6px;font-size:14px;cursor:pointer';
+    bK.style.cssText='padding:9px 14px;border:0;background:#991B1B;color:#fff;border-radius:6px;font-size:14px;font-weight:600;cursor:pointer';
+    const igual=()=>inp.value.trim().toUpperCase()===String(o.codigo).trim().toUpperCase();
+    const fin=(v)=>{ document.removeEventListener('keydown',tecla,true); ov.remove(); try{ if(prev&&prev.focus) prev.focus(); }catch(e){} resolve(v); };
+    const tecla=(e)=>{ if(e.key==='Escape'){ e.stopPropagation(); e.preventDefault(); fin(false); } };
+    inp.addEventListener('input',()=>{ const ok=igual(); bK.disabled=!ok; bK.style.opacity=ok?'1':'.5'; });
+    inp.addEventListener('keydown',e=>{ if(e.key==='Enter'){ e.preventDefault(); if(igual()) fin(true); } });
+    bK.style.opacity='.5';
+    bC.onclick=()=>fin(false); bK.onclick=()=>{ if(igual()) fin(true); };
+    document.addEventListener('keydown',tecla,true);
+    ov.addEventListener('click',e=>{ if(e.target===ov) fin(false); });
+    [h,p,cod,lb,inp].forEach(x=>box.appendChild(x)); ac.appendChild(bC); ac.appendChild(bK); box.appendChild(ac);
+    ov.appendChild(box); document.body.appendChild(ov);
+    try{ inp.focus(); }catch(e){}
+  });
+}
+const _g7Pend=new Map(); let _g7Seq=0;
+function _g7Cont(){
+  let c=document.getElementById('g7-cont');
+  if(!c){ c=document.createElement('div'); c.id='g7-cont'; c.setAttribute('aria-live','polite');
+    c.style.cssText='position:fixed;left:50%;transform:translateX(-50%);bottom:76px;z-index:99999;display:flex;flex-direction:column;gap:6px;align-items:center;max-width:94vw';
+    document.body.appendChild(c); }
+  return c;
+}
+/* o: {rotulo:'Eliminado ACT-0123', revertir():void, enviar():Promise<void> (lanza Error si falla), keepalive():void, alOk():void}
+   El cambio local YA está aplicado; el envío al servidor se hace a los 10 s si nadie pulsa Deshacer. */
+function _g7Diferir(o){
+  const id=++_g7Seq;
+  const fila=document.createElement('div'); fila.className='g7-fila';
+  fila.style.cssText='background:#1B3A6B;color:#fff;border-radius:8px;padding:9px 12px;font-size:13px;display:flex;gap:12px;align-items:center;box-shadow:0 4px 20px rgba(0,0,0,.3)';
+  const tx=document.createElement('span'); tx.textContent=o.rotulo+' · ';
+  const bt=document.createElement('button'); bt.type='button'; bt.className='g7-deshacer'; bt.textContent='Deshacer (10 s)';
+  bt.style.cssText='background:#fff;color:#1B3A6B;border:0;border-radius:5px;padding:5px 10px;font-weight:700;cursor:pointer;font-size:13px';
+  fila.appendChild(tx); fila.appendChild(bt); _g7Cont().appendChild(fila);
+  const it={id,o,fila,tm:0,iv:0,t0:Date.now()};
+  it.iv=setInterval(()=>{ const s=Math.max(0,Math.ceil((_G7_MS-(Date.now()-it.t0))/1000)); bt.textContent='Deshacer ('+s+' s)'; },500);
+  bt.onclick=()=>{ if(!_g7Pend.has(id)) return; clearTimeout(it.tm); clearInterval(it.iv); _g7Pend.delete(id); fila.remove(); try{ o.revertir(); }catch(e){} showToast('Se deshizo: '+o.rotulo,''); };
+  it.tm=setTimeout(()=>_g7Enviar(it),_G7_MS);
+  _g7Pend.set(id,it);
+  return it;
+}
+async function _g7Enviar(it){
+  if(!_g7Pend.has(it.id)) return;
+  _g7Pend.delete(it.id); clearTimeout(it.tm); clearInterval(it.iv); it.fila.remove();
+  try{ await it.o.enviar(); try{ if(it.o.alOk) it.o.alOk(); }catch(e){} }
+  catch(e){ try{ it.o.revertir(); }catch(e2){} showToast('⚠ No se pudo completar: '+it.o.rotulo+'. '+((e&&e.message)||'Intenta de nuevo.')+' El registro volvió a la lista.','error'); }
+}
+// Cerrar o recargar la página (pagehide) o cerrar sesión: se envía YA lo que esté en espera (fetch con keepalive)
+function _g7Vaciar(){
+  try{
+    _g7Pend.forEach(it=>{ clearTimeout(it.tm); clearInterval(it.iv); try{ it.fila.remove(); }catch(e){} try{ it.o.keepalive(); }catch(e){} });
+    _g7Pend.clear();
+  }catch(e){}
+}
+async function _g7EnviarYa(){ const its=[..._g7Pend.values()]; for(const it of its) await _g7Enviar(it); } // cerrar sesión: se espera la respuesta de lo que esté en espera
+function _g7Soltar(){ try{ _g7Pend.forEach(it=>{ clearTimeout(it.tm); clearInterval(it.iv); try{ it.fila.remove(); }catch(e){} }); _g7Pend.clear(); }catch(e){} } // sesión expirada: no hay con qué enviar
+window.addEventListener('pagehide',_g7Vaciar);
+
 // Aviso suave: compra futura = compra programada
 function _fvHintCompra(){
   const c=document.getElementById('ea-compra'), h=document.getElementById('hint-ea-compra');
@@ -9055,15 +9341,27 @@ const _MSG_ERR_SERVIDOR={
   HISTORIAL_LLENO:'El historial de este registro llegó a su límite; avisa al administrador.',
   VALIDACION:'Revisa los campos marcados.',
   CONSENTIMIENTO_REQUERIDO:'Debes aceptar el Aviso de Privacidad para enviar el reporte.',
-  CONFLICTO:'Otra persona modificó este registro mientras lo editabas. Se cargó la versión nueva: revisa y vuelve a guardar tus cambios.'
+  CONFLICTO:'Otra persona modificó este registro mientras lo editabas. Se cargó la versión nueva: revisa y vuelve a guardar tus cambios.',
+  // R4b (G8): cada mensaje dice qué pasó y qué hacer. Código que no esté aquí: mensaje genérico con el código entre paréntesis.
+  STOCK_INSUFICIENTE:'No hay unidades suficientes para esa salida. Revisa el saldo y registra una cantidad menor.',
+  SIN_CAMBIO:'El conteo que escribiste es igual al saldo actual: no hay nada que cambiar. Revisa la cantidad.',
+  CANTIDAD_POR_MOVIMIENTO:'La cantidad no se cambia al editar el mueble. Usa «Registrar movimiento» para entradas, salidas o ajustes.',
+  TRANSICION_NO_PERMITIDA:'Ese cambio de estado no está permitido para tu rol. Pide al administrador que lo haga.',
+  MOTIVO_REQUERIDO:'Falta el motivo (mínimo 3 caracteres). Escríbelo e intenta de nuevo.',
+  DEPENDENCIAS:'Otros registros usan este nombre. Confirma la actualización en cascada o pide al administrador que lo revise.',
+  EN_USO:'No se puede eliminar porque otros registros lo usan. Reasígnalos a otro valor y vuelve a intentar.',
+  LECTURA_SIN_TOKEN:'La sesión de lectura no está lista. Recarga la pantalla; si sigue igual, cierra sesión y entra de nuevo.',
+  LECTURA_EXPIRADA:'La sesión de lectura venció. Recarga la pantalla; si sigue igual, cierra sesión y entra de nuevo.',
+  SESSION_INVALID:'Tu sesión expiró. Cierra la sesión e inicia de nuevo.',
+  NOT_FOUND:'No se encontró el registro. Recarga la pantalla: puede que otra persona lo haya cambiado o eliminado.',
+  BUSY:'El sistema está atendiendo a otras personas. Espera unos segundos e intenta de nuevo.',
+  MISSING_FIELDS:'Faltan datos obligatorios. Revisa los campos del formulario.',
+  TICKET_LOCKED:'Este ticket está cerrado y no admite ese cambio. Reábrelo con su motivo si hace falta.',
+  TICKET_ALREADY_TAKEN:'Otra persona tomó este ticket justo antes que tú. Recarga la lista.',
+  DEMASIADO_GRANDE:'El archivo o los datos son demasiado grandes. Usa uno más pequeño e intenta de nuevo.',
+  NETWORK:'No hay conexión con el servidor. Revisa tu internet e intenta de nuevo.'
 };
-function _impMotivo(res){
-  if(!res) return 'sin respuesta del servidor';
-  if(res.error==='VALIDACION' && res.campos && Object.keys(res.campos).length) return _fvTextoCampos(res.campos);
-  if(_MSG_ERR_SERVIDOR[res.error]) return _MSG_ERR_SERVIDOR[res.error];
-  if(res.error==='TIMEOUT') return 'sin confirmar por tiempo agotado: revise la lista ANTES de repetir (pudo guardarse)';
-  return res.message||res.error||'error desconocido';
-}
+function _impMotivo(res){ return _textoErr(res,'sin respuesta del servidor'); } // R4b (G8): una sola tabla, _MSG_ERR_SERVIDOR
 
 // Guardado de formularios con confirmación real del servidor. Sin conexión usa la cola
 // de siempre (apiPost); con conexión espera la respuesta y, si el servidor rechaza el
@@ -11236,6 +11534,7 @@ async function guardarLicencia(){
   try{
     const _antesLic = new Set(licencias.map(l=>l.codigo));
     await _guardarConfirmado('licencias', isEdit?'update':'insert', obj);
+    _g6Borrar('lic'); // R4b (G6)
     if(isEdit){
       const idx = licencias.findIndex(l=>l.codigo===editCodigo);
       if(idx>=0) licencias[idx] = {...obj, costoAnual:parseFloat(obj.costoAnual)||0, cantidadTotal:parseInt(obj.cantidadTotal)||0, instalaciones:existente?.instalaciones||[], historial:parseHist(obj.historial)};
@@ -11256,16 +11555,13 @@ async function guardarLicencia(){
 
 // ── ELIMINAR ──────────────────────────────────────────────────────
 async function eliminarLicencia(codigo){
-  if(!confirm('¿Eliminar este paquete de licencia? Esto no desinstala nada de los equipos, solo deja de rastrearse en SAGAE.')) return;
   const l = licencias.find(x=>x.codigo===codigo);
   if(!l) return;
-  try{
-    await _guardarConfirmado('licencias','update',{...l, estado:'eliminado', instalaciones:JSON.stringify(l.instalaciones||[]), historial:JSON.stringify(l.historial||[])},{base:{...l,instalaciones:(l.instalaciones||[]).slice()}});
-    l.estado='eliminado';
-    audit('ELIMINAR','Licencia',codigo,`Eliminado: ${l.nombre}`);
-    renderLicencias();
-    showToast('Licencia eliminada','success');
-  }catch(e){ showToast('Error: '+e.message,''); }
+  await _g7Eliminar({reg:l,hoja:'licencias',titulo:'Eliminar paquete de licencia',
+    texto:'«'+(l.nombre||l.codigo)+'». Esto no desinstala nada de los equipos, solo deja de rastrearse en SAGAE. Podrás deshacerlo durante 10 segundos.',
+    payload:r=>({...r, instalaciones:JSON.stringify(r.instalaciones||[]), historial:JSON.stringify(r.historial||[])}),
+    render:()=>renderLicencias(),
+    alOk:()=>{ audit('ELIMINAR','Licencia',codigo,`Eliminado: ${l.nombre}`); showToast('Licencia eliminada','success'); }});
 }
 
 // ── DETALLE: EQUIPOS CON ESTA LICENCIA INSTALADA ────────────────
@@ -11292,7 +11588,7 @@ function abrirDetalleLicencia(codigo){
     <tr>
       <td class="code-cell">${_escHtml(i.activoCodigo||'—')}</td>
       <td>${_escHtml(i.activoNombre||'—')}</td>
-      <td style="font-size:11px">${_escHtml(i.fecha||'—')}</td>
+      <td style="font-size:11px">${_escHtml(fmtFechaPa(i.fecha,true)||'—')}</td>
       <td style="font-size:11px">${_escHtml(i.usuario||'—')}</td>
       <td><button class="act-btn" onclick="quitarInstalacionLicencia('${_jsArg(l.codigo)}',${idx})" style="color:var(--red)" title="Quitar de este equipo">×</button></td>
     </tr>`).join('') : `<tr><td colspan="5" style="text-align:center;padding:16px;color:var(--text3);font-size:12px">Aún no está instalada en ningún equipo registrado</td></tr>`;
@@ -11798,6 +12094,7 @@ async function guardarPersona(){
   btn.disabled=true; btn.textContent='Guardando...';
   try{
     await _guardarConfirmado('personas', isEdit?'update':'insert', obj);
+    _g6Borrar('persona'); // R4b (G6)
     if(isEdit){
       const idx = personas.findIndex(p=>p.codigo===editCod);
       if(idx>=0) personas[idx]={...obj};
@@ -11831,16 +12128,12 @@ async function guardarPersona(){
 
 // ── ELIMINAR PERSONA ──────────────────────────────────────────────
 async function eliminarPersona(codigo){
-  if(!confirm('¿Eliminar esta persona? Los equipos que tenga asignados quedarán sin asignado.')) return;
   const p = personas.find(x=>x.codigo===codigo);
   if(!p) return;
-  try{
-    await _guardarConfirmado('personas','update',{...p,estado:'eliminado'},{base:{...p}});
-    p.estado='eliminado';
-    audit('ELIMINAR','Personas',codigo,`Eliminada: ${p.nombre}`);
-    renderPersonas();
-    showToast('Persona eliminada','success');
-  }catch(e){ showToast('Error: '+e.message,''); }
+  await _g7Eliminar({reg:p,hoja:'personas',titulo:'Eliminar persona',
+    texto:'«'+(p.nombre||p.codigo)+'». Los equipos que tenga asignados quedarán sin asignado. Podrás deshacerlo durante 10 segundos.',
+    render:()=>renderPersonas(),
+    alOk:()=>{ audit('ELIMINAR','Personas',codigo,`Eliminada: ${p.nombre}`); showToast('Persona eliminada','success'); }});
 }
 
 // ── VER DETALLE PERSONA ───────────────────────────────────────────
@@ -11988,6 +12281,7 @@ async function guardarEspacio(){
   try{
     const _antesEsp = new Set(espacios.map(e=>e.codigo));
     await _guardarConfirmado('espacios', isEdit?'update':'insert', obj);
+    _g6Borrar('espacio'); // R4b (G6)
     if(isEdit){
       const idx = espacios.findIndex(e=>e.codigo===editCod);
       const nombreAnterior = (idx>=0 && espacios[idx].nombre && espacios[idx].nombre!==nombre) ? espacios[idx].nombre : null;
@@ -12030,23 +12324,14 @@ async function eliminarEspacio(codigo){
   const equiposEnEspacio = activos.filter(a=>a.ubicacion===e0.nombre && a.estado!=='eliminado').length
                          + mobiliario.filter(m=>m.ubicacion===e0.nombre && m.estado!=='eliminado').length;
   const persResponsable  = Array.isArray(personas) ? personas.filter(p=>p.espacioResponsable===e0.nombre && p.estado!=='inactivo').length : 0;
-  if(equiposEnEspacio > 0 || persResponsable > 0){
-    const msg = [];
-    if(equiposEnEspacio > 0) msg.push(`${equiposEnEspacio} equipo(s) o mueble(s) tienen este espacio como ubicación`);
-    if(persResponsable  > 0) msg.push(`${persResponsable} persona(s) son responsables de este espacio`);
-    if(!confirm('⚠️ Atención:\n' + msg.join('\n') + '\n\n¿Deseas eliminar el espacio de todas formas? Esos registros conservarán el nombre del espacio como texto, pero el espacio dejará de aparecer en las listas.')) return;
-  } else {
-    if(!confirm(`¿Eliminar el espacio "${e0.nombre}"?`)) return;
-  }
-  const e = espacios.find(x=>x.codigo===codigo);
-  if(!e) return;
-  try{
-    await _guardarConfirmado('espacios','update',{...e,estado:'eliminado'},{base:{...e}});
-    e.estado='eliminado';
-    audit('ELIMINAR','Espacios',codigo,`Eliminado: ${e.nombre}`);
-    renderEspacios();
-    showToast('Espacio eliminado','success');
-  }catch(e2){ showToast('Error: '+e2.message,''); }
+  const msg = [];
+  if(equiposEnEspacio > 0) msg.push(`${equiposEnEspacio} equipo(s) o mueble(s) tienen este espacio como ubicación`);
+  if(persResponsable  > 0) msg.push(`${persResponsable} persona(s) son responsables de este espacio`);
+  const aviso = msg.length ? ('Atención: '+msg.join('; ')+'. Esos registros conservarán el nombre del espacio como texto, pero el espacio dejará de aparecer en las listas. ') : '';
+  await _g7Eliminar({reg:e0,hoja:'espacios',titulo:'Eliminar espacio',
+    texto:'«'+(e0.nombre||e0.codigo)+'». '+aviso+'Podrás deshacerlo durante 10 segundos.',
+    render:()=>renderEspacios(),
+    alOk:()=>{ audit('ELIMINAR','Espacios',codigo,`Eliminado: ${e0.nombre}`); showToast('Espacio eliminado','success'); }});
 }
 
 
@@ -12129,6 +12414,7 @@ async function guardarDepartamento(){
   try{
     const _antesDep = new Set(departamentos.map(d=>d.codigo));
     await _guardarConfirmado('departamentos', isEdit?'update':'insert', obj);
+    _g6Borrar('depto'); // R4b (G6)
     if(isEdit){
       const idx = departamentos.findIndex(d=>d.codigo===editCod);
       if(idx>=0) departamentos[idx]={...obj};
@@ -12198,15 +12484,10 @@ async function eliminarDepartamento(codigo){
     showToast(`No se puede eliminar: lo usan ${usos.join(', ')}`,'');
     return;
   }
-  if(!confirm('¿Eliminar el departamento "'+d.nombre+'"?')) return;
-  try{
-    await _guardarConfirmado('departamentos','update',{...d,estado:'eliminado'},{base:{...d}});
-    d.estado='eliminado';
-    audit('ELIMINAR','Departamentos',codigo,`Eliminado: ${d.nombre}`);
-    renderDepartamentos();
-    buildDataLists();
-    showToast('Departamento eliminado','success');
-  }catch(e){ showToast('Error: '+e.message,''); }
+  await _g7Eliminar({reg:d,hoja:'departamentos',titulo:'Eliminar departamento',
+    texto:'«'+(d.nombre||d.codigo)+'». Podrás deshacerlo durante 10 segundos.',
+    render:()=>{ renderDepartamentos(); buildDataLists(); },
+    alOk:()=>{ audit('ELIMINAR','Departamentos',codigo,`Eliminado: ${d.nombre}`); showToast('Departamento eliminado','success'); }});
 }
 
 // ════════════════════════════════════════════════════════════════════
@@ -12409,7 +12690,7 @@ function _msgErrSistema(r){
   const er = r && r.error;
   if(er==='FORBIDDEN') return 'Solo un administrador puede hacer esto.';
   if(er==='SESSION_INVALID') return 'Tu sesión expiró. Vuelve a iniciar sesión.';
-  return (r && r.message) || er || 'Sin respuesta del servidor. Intenta de nuevo.';
+  return _textoErr(r,'Sin respuesta del servidor. Intenta de nuevo.');
 }
 
 async function instalarTriggerBackup(){
@@ -12489,7 +12770,7 @@ async function instalarTriggerNotifUI(){
       if(status) status.textContent = '✅ Trigger instalado — los correos se envían cada 1 minuto';
       showToast('✅ Cola de notificaciones activada','success');
     }else{
-      showToast('⚠ '+(res&&res.error?res.error:'No se pudo instalar'),'error');
+      showToast('⚠ '+_textoErr(res,'No se pudo instalar'),'error');
     }
   }catch(e){
     showToast('Error: '+e.message,'error');
