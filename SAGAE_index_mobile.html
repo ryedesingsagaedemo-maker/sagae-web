@@ -1227,10 +1227,12 @@ function loadCache(){try{const c=JSON.parse(localStorage.getItem(CACHE_KEY)||"nu
 // llevan `lect`, un token aparte que solo sirve para leer y vence a los 10 min. Vive SOLO en memoria
 // (nunca en localStorage ni sessionStorage). Se renueva a los 8 min o ante LECTURA_EXPIRADA.
 // Compatibilidad: si el servidor no entrega `lect` (servidor v13), se sigue usando `session=` como antes.
-let _lectTok=null, _lectSes=null, _lectT=0, _lectProm=null;
+let _lectTok=null, _lectSes=null, _lectT=0, _lectProm=null, _lectVisto=false;
+// _lectVisto: en ESTA sesión el servidor entregó `lect` al menos una vez. Si es así, nunca se vuelve a session= en la URL.
+function _limpiarLecturas(){ _fotoCache.clear(); _fotoBytes=0; _lectTok=null; _lectSes=null; _lectT=0; _lectVisto=false; } // al iniciar, cerrar o expirar la sesión
 function _guardarLect(r, nueva){
-  if(nueva){ _fotoCache.clear(); _lectTok=null; _lectSes=null; _lectT=0; }
-  if(r && r.lect && session && session.token){ _lectTok=String(r.lect); _lectSes=session.token; _lectT=Date.now(); }
+  if(nueva) _limpiarLecturas();
+  if(r && r.lect && session && session.token){ _lectTok=String(r.lect); _lectSes=session.token; _lectT=Date.now(); _lectVisto=true; }
 }
 function _renovarLect(){
   if(_lectProm) return _lectProm;
@@ -1243,11 +1245,14 @@ function _renovarLect(){
 }
 async function _credLect(){
   if(!session || !session.token) return '';
-  if(_lectTok && _lectSes===session.token){
-    if(Date.now()-_lectT > 8*60*1000) await _renovarLect();
-    return '&lect='+encodeURIComponent(_lectTok);
+  if(_lectVisto){
+    const vigente = ()=>_lectTok && _lectSes===session.token;
+    if(!vigente() || Date.now()-_lectT > 8*60*1000) await _renovarLect();
+    // Si la renovación falla se sigue con el token anterior mientras no pase de 10 min; si ya no sirve, la lectura FALLA (nunca cae a session=)
+    if(vigente() && Date.now()-_lectT < 10*60*1000) return '&lect='+encodeURIComponent(_lectTok);
+    throw new Error('LECTURA_SIN_TOKEN');
   }
-  return '&session='+encodeURIComponent(session.token); // servidor v13 (sin token de lectura)
+  return '&session='+encodeURIComponent(session.token); // servidor v13: nunca entregó token de lectura en esta sesión
 }
 // GET con credencial de lectura; si el servidor dice LECTURA_EXPIRADA pide uno nuevo y repite UNA vez.
 async function _lectJson(build, opts){
@@ -1260,19 +1265,26 @@ async function _lectJson(build, opts){
   }
 }
 // ── R4a (B8): fotos — caché en memoria por fileId durante la sesión y máximo 3 descargas a la vez ──
-const _fotoCache=new Map(); let _fotoAct=0; const _fotoCola=[];
+const _fotoCache=new Map(); let _fotoBytes=0, _fotoAct=0; const _fotoCola=[];
+const _FOTO_MAX_TOTAL=12*1024*1024, _FOTO_MAX_UNA=1.5*1024*1024; // tope por bytes de la caché; una foto de más de 1,5 MB no se guarda en caché
+function _fotoQuitar(k){ const e=_fotoCache.get(k); if(e){ _fotoBytes-=e.bytes; _fotoCache.delete(k); } }
 function _fotoTomar(){ return new Promise(res=>{ if(_fotoAct<3){ _fotoAct++; res(); } else _fotoCola.push(res); }); }
 function _fotoSoltar(){ const n=_fotoCola.shift(); if(n) n(); else _fotoAct--; }
 function fotoBase64Cache(fileId){
-  if(_fotoCache.has(fileId)) return _fotoCache.get(fileId);
+  if(_fotoCache.has(fileId)) return _fotoCache.get(fileId).p;
   const p=(async()=>{
     await _fotoTomar();
     try{ const x=await _lectJson(c=>API+'?action=fotoBase64&fileId='+encodeURIComponent(fileId)+c); return x.d; }
     finally{ _fotoSoltar(); }
   })();
-  _fotoCache.set(fileId,p);
-  p.then(d=>{ if(!d || !d.ok) _fotoCache.delete(fileId); }, ()=>_fotoCache.delete(fileId));
-  if(_fotoCache.size>30) _fotoCache.delete(_fotoCache.keys().next().value);
+  const ent={p:p,bytes:0}; _fotoCache.set(fileId,ent);
+  p.then(d=>{
+    if(_fotoCache.get(fileId)!==ent) return; // la caché se vació (cierre de sesión) mientras bajaba
+    const by = d && d.ok && typeof d.data==='string' ? d.data.length : 0;
+    if(!by || by>_FOTO_MAX_UNA){ _fotoQuitar(fileId); return; }
+    ent.bytes=by; _fotoBytes+=by;
+    for(const [k,e] of _fotoCache){ if(_fotoBytes<=_FOTO_MAX_TOTAL) break; if(k!==fileId && e.bytes>0) _fotoQuitar(k); } // expulsa las más antiguas
+  }, ()=>_fotoQuitar(fileId));
   return p;
 }
 // ── R4a (B3): listas largas — se dibujan 50 filas y un botón «Ver más (quedan N)» ──
@@ -1369,6 +1381,7 @@ function _conservarPendientesMob(nueva, anterior){
 }
 /* Detalle completo de UN ticket (ticket_detail). Misma idea que la web. */
 async function apiGetTicketDetailMob(codigo){
+  let errSes=null; // R4a: un error de sesión/lectura NO es «el ticket no existe»: se lanza
   for(let intento=1; intento<=3; intento++){
     try{
       const x = await _lectJson(c=>API+'?action=ticket_detail&codigo='+encodeURIComponent(codigo)+c+'&t='+Date.now(),
@@ -1376,11 +1389,14 @@ async function apiGetTicketDetailMob(codigo){
       if(x.ok){
         const d = x.d;
         if(d && d.ok && d.ticket) return d.ticket;
-        if(d && d.ok===false) return null; // respuesta real del servidor: no reintentar
+        if(d && d.ok===false && d.error==='SESSION_INVALID'){ _sesionExpiradaMobile(); throw new Error('SESSION_INVALID'); }
+        if(d && d.ok===false && d.error==='LECTURA_EXPIRADA'){ errSes=new Error('LECTURA_EXPIRADA'); }
+        else if(d && d.ok===false) return null; // respuesta real del servidor: no reintentar
       }
-    }catch(e){ /* Google no respondió: reintentar */ }
+    }catch(e){ if(e && /^(SESSION_INVALID|LECTURA_)/.test(e.message)){ if(e.message==='SESSION_INVALID') throw e; errSes=e; } /* Google no respondió: reintentar */ }
     if(intento<3) await new Promise(res=>setTimeout(res, intento*1500));
   }
+  if(errSes) throw errSes;
   return null;
 }
 const _detalleEnCurso = new Map();
@@ -1391,7 +1407,8 @@ function _completarHistorialTicketMob(t){
   if(!t || !t._histLigero) return Promise.resolve(true);
   if(_detalleEnCurso.has(t.codigo)) return _detalleEnCurso.get(t.codigo);
   const p = (async()=>{
-    const d = await apiGetTicketDetailMob(t.codigo);
+    let d=null;
+    try{ d = await apiGetTicketDetailMob(t.codigo); }catch(e){ return false; } // error de sesión/lectura: «no se pudo cargar», no «no existe»
     if(!d) return false;
     t.historial = parseHist(d.historial);
     delete t._histLigero; delete t._histTotal;
@@ -2112,7 +2129,7 @@ function forzarPassSalir(){
 }
 function _sesionExpiradaMobile(){
   if(typeof session==='undefined' || !session) return;
-  session=null;
+  session=null;_limpiarLecturas();
   borrarCacheLocal(); // v2.9: la sesión venció o se abrió en otro equipo
   clearInterval(window._sesionCheck);
   clearTimeout(_inactivityTimer);
@@ -4017,7 +4034,7 @@ function doLogout(){
       codigo:"MOBILE", detalle:"Cierre de sesión desde app móvil"
     });
   }
-  session = null;
+  session = null; _limpiarLecturas();
   usuarios=[];activos=[];tickets=[];departamentos=[];espacios=[];personas=[];
   borrarCacheLocal(); // v2.9: no dejar datos personales en el celular tras cerrar sesión
   _borradoresMob.clear(); // v4.3: ni borradores pendientes en memoria
