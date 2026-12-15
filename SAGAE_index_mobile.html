@@ -450,6 +450,11 @@ html,body{height:100%;overflow:hidden;font-family:-apple-system,BlinkMacSystemFo
         <option value="mantenimiento">Mantenimiento</option>
         <option value="descarte">Descarte</option>
       </select>
+      <div id="mob-ea-descarte-nota" style="display:none;margin-top:6px;font-size:12px;color:var(--amber);background:var(--amber-l);border:1px solid var(--amber-m);border-radius:8px;padding:8px 10px">Solo el administrador puede sacar un activo de descarte.</div>
+      <div id="mob-ea-descarte-motivo-wrap" style="display:none;margin-top:6px">
+        <label class="form-label">Motivo de la salida de descarte *</label>
+        <input class="form-input" id="mob-ea-motivo-estado" maxlength="300" placeholder="¿Por qué deja de estar en descarte? (mínimo 3 caracteres)" oninput="if(this.value.trim().length>=3)_fvMarcar('mob-ea-motivo-estado','')">
+      </div>
     </div>
     <div class="form-group">
       <label class="form-label">Marca</label>
@@ -881,7 +886,7 @@ function mostrarResultadoEscaneo(item, tipo){
   status.className = 'scanner-status success';
   document.getElementById('scan-res-nombre').textContent = item.nombre;
   const estadoVal = tipo === 'mobiliario' ? (item.condicion||'') : item.estado;
-  document.getElementById('scan-res-codigo').textContent = item.codigo + ' · ' + (item.tipo||'') + ' · ' + (tipo==='mobiliario' ? ((item.cantidad||1)>1 ? 'lote de '+item.cantidad+' unidades' : 'unidad individual') : (item.marca||''));
+  document.getElementById('scan-res-codigo').textContent = item.codigo + ' · ' + (item.tipo||'') + ' · ' + (tipo==='mobiliario' ? ((ite_cantMob(m.cantidad))>1 ? 'lote de '+item.cantidad+' unidades' : 'unidad individual') : (item.marca||''));
   const estadoEl = document.getElementById('scan-res-estado');
   estadoEl.textContent = estadoVal;
   estadoEl.className = 'scanner-result-estado badge b-' + estadoVal;
@@ -924,7 +929,7 @@ function openMobiliarioDetalle(codigo){
   estadoEl.textContent = m.condicion || '—';
   estadoEl.className = `badge b-${m.condicion||''}`;
   const campos = [
-    ["Cantidad", (m.cantidad||1)>1 ? "Lote de "+m.cantidad+" unidades (un solo código)" : "1 unidad individual"],
+    ["Cantidad (saldo)", _cantMob(m.cantidad)===0 ? "0 (sin unidades)" : _cantMob(m.cantidad)>1 ? "Lote de "+m.cantidad+" unidades (un solo código)" : "1 unidad individual"],
     ["Ubicación", m.ubicacion||"—"],
     ["Departamento", m.depto||"—"],
     ["Material", m.material||"—"],
@@ -933,8 +938,11 @@ function openMobiliarioDetalle(codigo){
   ];
   document.getElementById("sheet-body").innerHTML=`
     ${campos.map(([l,v])=>`<div class="det-field"><div class="det-field-label">${_escHtml(l)}</div><div class="det-field-val">${_escHtml(String(v))}</div></div>`).join("")}
-    ${(m.cantidad||1)>1?`<div style="margin-top:12px;font-size:12px;color:var(--amber);background:var(--amber-l);border:1px solid var(--amber-m);border-radius:8px;padding:10px;">Este código identifica varias unidades a la vez. Para rastrear cada una por separado (condición, ubicación, etiqueta propia), divida el lote desde el portal web.</div>`:''}
+    ${(_cantMob(m.cantidad))>1?`<div style="margin-top:12px;font-size:12px;color:var(--amber);background:var(--amber-l);border:1px solid var(--amber-m);border-radius:8px;padding:10px;">Este código identifica varias unidades a la vez. Para rastrear cada una por separado (condición, ubicación, etiqueta propia), divida el lote desde el portal web.</div>`:''}
     ${m.obs?`<div style="margin-top:12px;font-size:12px;color:var(--text2);background:var(--bg2);border-radius:8px;padding:10px;">${_escHtml(m.obs)}</div>`:''}
+    ${(session && ['admin','tecnico','inventario'].includes(session.rol) && m.estado!=='eliminado') ? `<button class="btn-primary" id="mob-mov-btn" onclick="abrirMovimientoMob('${_jsArg(m.codigo)}')" style="margin-top:14px;width:100%">± Registrar movimiento</button>` : ''}
+    <div style="margin-top:16px;font-size:11px;font-weight:600;color:var(--text3);text-transform:uppercase;letter-spacing:.06em;margin-bottom:10px">Movimientos</div>
+    <div id="sheet-movs" style="font-size:12px;color:var(--text3)"></div>
     <div style="margin-top:16px;font-size:11px;font-weight:600;color:var(--text3);text-transform:uppercase;letter-spacing:.06em;margin-bottom:10px">Historial (${(m.historial||[]).length})</div>
     ${(m.historial||[]).map(h=>`<div class="hist-item">
       <div class="hist-dot ${_escHtml(h.color||"navy")}"></div>
@@ -943,6 +951,7 @@ function openMobiliarioDetalle(codigo){
   `;
   document.getElementById("sheet-overlay").classList.add("open");
   document.getElementById("ticket-sheet").classList.add("open");
+  _movCargarLista(m.codigo,'sheet-movs');
 }
 function renderMantenimientos(){
   const TIPOS_M=['Preventivo','Correctivo','Actualización','Limpieza','Reparación','Inspección','Entrada a Mantenimiento','Salida de Mantenimiento'];
@@ -1463,7 +1472,7 @@ function _r3Lista(h){
 function _r3Norm(h, r, previos){
   if(h==='tickets') return _mapTicketsMob([r], previos)[0];
   if(h==='activos') return _mapActivosMob([r])[0];
-  if(h==='mobiliario') return {...r, cantidad:parseInt(r.cantidad)||1, valor:parseFloat(r.valor)||0, historial:parseHist(r.historial)};
+  if(h==='mobiliario') return {...r, cantidad:_cantMob(r.cantidad), valor:parseFloat(r.valor)||0, historial:parseHist(r.historial)};
   return {...r};
 }
 function _r3Buscar(h, p){
@@ -1984,7 +1993,7 @@ fvRegistrar('mmant',{hoja:'mantenimiento',
   etiquetas:{desc:'descripción',costo:'costo',fecha:'fecha',emailResp:'correo del responsable',emailCompras:'correo de compras',presupuesto:'presupuesto'},
   ocultos:{emailCompras:'mob-piezas-form',presupuesto:'mob-piezas-form'},
   abierto:()=>document.getElementById('modal-mant').classList.contains('open')});
-fvRegistrar('mactivo',{hoja:'activos',
+fvRegistrar('mactivo',{hoja:'activos', extras:['mob-ea-motivo-estado'],
   campos:{nombre:'mob-ea-nombre',tipo:'mob-ea-tipo',estado:'mob-ea-estado',marca:'mob-ea-marca',modelo:'mob-ea-modelo',serial:'mob-ea-serial',ubicacion:'mob-ea-ubicacion',depto:'mob-ea-depto',valor:'mob-ea-valor',obs:'mob-ea-obs'},
   etiquetas:{nombre:'nombre',tipo:'tipo',estado:'estado',marca:'marca',modelo:'modelo',serial:'serie',ubicacion:'ubicación',depto:'departamento',valor:'valor',obs:'observaciones'},
   fijos:()=>({codigo:(document.getElementById('mob-modal-activo')||{})._editCodigo||''}),
@@ -2026,8 +2035,8 @@ function fmtFechaPa(valor, conHora){
 
 /* ── G8: texto de un error del servidor (una sola tabla: _MSG_ERR_SERVIDOR) ── */
 function _g8Conteos(res){
-  const c=(res && (res.conteos||res.dependencias))||res||{}; const t=[];
-  [['activos','activo(s)'],['mobiliario','de mobiliario'],['tickets','ticket(s)'],['licencias','licencia(s)'],['personas','persona(s)'],['espacios','espacio(s)'],['usuarios','usuario(s)'],['departamentos','departamento(s)']].forEach(p=>{
+  let c=(res && (res.dependencias||res.conteos))||res||{}; if(c && c.conteos && typeof c.conteos==='object') c=c.conteos; const t=[];
+  [['activos','activo(s)'],['mobiliario','mueble(s)'],['tickets','ticket(s)'],['licencias','licencia(s)'],['personas','persona(s)'],['espacios','espacio(s)'],['usuarios','usuario(s)'],['departamentos','departamento(s)']].forEach(p=>{
     const n=Number(c[p[0]]); if(isFinite(n) && n>0) t.push(n+' '+p[1]);
   });
   return t.join(', ');
@@ -2244,6 +2253,171 @@ function _g7Vaciar(){
 }
 async function _g7EnviarYa(){ const its=[..._g7Pend.values()]; for(const it of its) await _g7Enviar(it); } // cerrar sesión: se espera la respuesta de lo que esté en espera
 function _g7Soltar(){ try{ _g7Pend.forEach(it=>{ clearTimeout(it.tm); clearInterval(it.iv); try{ it.fila.remove(); }catch(e){} }); _g7Pend.clear(); }catch(e){} } // sesión expirada: no hay con qué enviar
+/* ═══════════════ R4b fase 2 (sw v4.8) · F4 movimientos de mobiliario · F7 cascada ═══════════════ */
+function _movRefrescar(codigo){ // F4 móvil: vuelve a dibujar la ficha abierta
+  try{ if(mobiliarioDetalle && mobiliarioDetalle.codigo===codigo && document.getElementById('ticket-sheet').classList.contains('open')) openMobiliarioDetalle(codigo); }catch(e){}
+}
+function _cantMob(v){ const n=parseInt(v); return isNaN(n)?1:n; } // el saldo 0 es válido: no se convierte en 1
+function _movTipoTxt(t){ return {inicial:'Inicial',entrada:'Entrada',salida:'Salida',ajuste:'Ajuste'}[t]||String(t||''); }
+async function apiGetMovimientos(codigo){
+  try{
+    const x=await _lectJson(c=>API+'?action=movimientos&codigo='+encodeURIComponent(codigo)+c+'&t='+Date.now(),{mode:'cors',signal:AbortSignal.timeout(20000)});
+    if(x.ok && x.d && x.d.ok) return {ok:true, movimientos:Array.isArray(x.d.movimientos)?x.d.movimientos:[], total:x.d.total};
+    return {ok:false, error:(x.d&&x.d.error)||'NETWORK', message:x.d&&x.d.message};
+  }catch(e){ return {ok:false, error:'NETWORK'}; }
+}
+// Dibuja la lista «Movimientos» (más nuevo primero) dentro del elemento con ese id
+async function _movCargarLista(codigo, elId){
+  const el=document.getElementById(elId); if(!el) return;
+  el.textContent='Cargando movimientos…';
+  const r=await apiGetMovimientos(codigo);
+  const el2=document.getElementById(elId); if(!el2) return; // la pantalla cambió
+  el2.textContent='';
+  if(!r.ok){ el2.textContent='No se pudieron cargar los movimientos. '+_textoErr(r,'Intenta de nuevo.'); return; }
+  if(!r.movimientos.length){ el2.textContent='Sin movimientos registrados todavía (el primero crea el saldo inicial).'; return; }
+  r.movimientos.forEach(m=>{
+    const fila=document.createElement('div'); fila.className='mov-fila';
+    fila.style.cssText='border-bottom:1px solid #e5e5e5;padding:6px 0;font-size:12px;line-height:1.45';
+    const d=Number(m.delta), signo=isFinite(d)?(d>0?'+'+d:String(d)):'';
+    const a=document.createElement('div'); const b=document.createElement('strong'); b.textContent=_movTipoTxt(m.tipo);
+    a.appendChild(b); a.appendChild(document.createTextNode(' '+signo+' → saldo '+m.saldo));
+    const c=document.createElement('div'); c.style.cssText='color:#555';
+    c.textContent=String(m.motivo||'')+' · '+String(m.usuario||'—')+' · '+fmtFechaPa(m.fecha,true);
+    fila.appendChild(a); fila.appendChild(c); el2.appendChild(fila);
+  });
+}
+// Ventana «Registrar movimiento»: tipo, cantidad (o conteo físico), motivo, saldo resultante a la vista
+function abrirMovimientoMob(codigo){
+  const m=mobiliario.find(x=>x.codigo===codigo);
+  if(!m){ showToast('No se encontró el elemento.','error'); return; }
+  if(!session || !['admin','tecnico','inventario'].includes(session.rol)){ showToast('Tu rol no puede registrar movimientos de mobiliario.','error'); return; }
+  if(m.estado==='eliminado'){ showToast('Este elemento está eliminado: no admite movimientos.','error'); return; }
+  if(m._estadoGuardado){ showToast('Este elemento tiene un guardado pendiente. Espera la confirmación.',''); return; }
+  const saldo=_cantMob(m.cantidad);
+  const ov=document.createElement('div'); ov.id='mov-ov';
+  ov.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:100000;display:flex;align-items:center;justify-content:center;padding:16px';
+  const box=document.createElement('div'); box.setAttribute('role','dialog'); box.setAttribute('aria-modal','true');
+  box.style.cssText='background:#fff;color:#1a1a1a;border-radius:10px;max-width:440px;width:100%;padding:18px;box-shadow:0 10px 40px rgba(0,0,0,.4);font-size:14px;line-height:1.5;max-height:92vh;overflow:auto';
+  const mk=(t,css,txt)=>{ const e=document.createElement(t); if(css) e.style.cssText=css; if(txt!==undefined) e.textContent=txt; return e; };
+  const inp='width:100%;box-sizing:border-box;padding:9px;border:1px solid #bbb;border-radius:6px;font-size:15px;margin-bottom:10px';
+  const h=mk('div','font-weight:700;font-size:16px;margin-bottom:4px','Registrar movimiento · '+codigo);
+  const sub=mk('div','font-size:12px;color:#555;margin-bottom:10px',String(m.nombre||''));
+  const l1=mk('label','display:block;font-size:12px;margin-bottom:3px','Tipo'); l1.setAttribute('for','mov-tipo');
+  const tipo=mk('select',inp); tipo.id='mov-tipo';
+  [['entrada','Entrada (llegan unidades)'],['salida','Salida (se retiran unidades)'],['ajuste','Ajuste (conteo físico)']].forEach(p=>{ const o=document.createElement('option'); o.value=p[0]; o.textContent=p[1]; tipo.appendChild(o); });
+  const l2=mk('label','display:block;font-size:12px;margin-bottom:3px','Cantidad'); l2.setAttribute('for','mov-cantidad'); l2.id='mov-lbl-cant';
+  const cant=mk('input',inp); cant.id='mov-cantidad'; cant.type='number'; cant.min='0'; cant.step='1'; cant.setAttribute('inputmode','numeric');
+  const l3=mk('label','display:block;font-size:12px;margin-bottom:3px','Motivo (obligatorio)'); l3.setAttribute('for','mov-motivo');
+  const mot=mk('input',inp); mot.id='mov-motivo'; mot.type='text'; mot.maxLength=300; mot.autocomplete='off'; mot.placeholder='Ej: compra de 10 sillas, daño, conteo del inventario';
+  const info=mk('div','background:#F0F4FB;border-radius:6px;padding:8px 10px;font-size:13px;margin-bottom:6px'); info.id='mov-saldo';
+  const err=mk('div','color:#991B1B;font-size:12px;min-height:18px;margin-bottom:6px'); err.id='mov-err'; err.setAttribute('role','alert');
+  const ac=mk('div','display:flex;gap:8px;justify-content:flex-end;margin-top:8px');
+  const bC=mk('button','padding:9px 14px;border:1px solid #bbb;background:#fff;border-radius:6px;font-size:14px;cursor:pointer','Cancelar'); bC.type='button'; bC.id='mov-cancelar';
+  const bK=mk('button','padding:9px 14px;border:0;background:#1B3A6B;color:#fff;border-radius:6px;font-size:14px;font-weight:600;cursor:pointer','Registrar'); bK.type='button'; bK.id='mov-confirmar';
+  const calc=()=>{
+    const t=tipo.value, raw=cant.value.trim(), n=raw===''?NaN:Number(raw), mt=mot.value.trim();
+    l2.textContent = t==='ajuste' ? 'Conteo físico (unidades que hay realmente)' : 'Cantidad';
+    let res=NaN, e='';
+    if(raw===''||!Number.isInteger(n)||n<0) e='Escribe un número entero.';
+    else if(t!=='ajuste' && (n<1||n>500)) e='Entre 1 y 500 unidades por movimiento.';
+    else if(t==='ajuste' && n>100000) e='El conteo máximo es 100000.';
+    else{
+      res = t==='entrada' ? saldo+n : t==='salida' ? saldo-n : n;
+      if(res<0) e='No hay unidades suficientes: el saldo actual es '+saldo+'.';
+      else if(res>100000) e='El saldo máximo es 100000.';
+      else if(t==='ajuste' && n===saldo) e='El conteo es igual al saldo actual: no hay nada que ajustar.';
+    }
+    if(!e && (mt.length<3||mt.length>300)) e='Escribe el motivo (de 3 a 300 caracteres).';
+    info.textContent='Saldo actual: '+saldo+'  →  saldo resultante: '+(isNaN(res)?'—':res);
+    info.style.color=(!isNaN(res)&&res<0)?'#991B1B':'#1a1a1a';
+    err.textContent=e; bK.disabled=!!e; bK.style.opacity=e?'.5':'1';
+    return {t,n,mt,res,e};
+  };
+  const fin=()=>{ document.removeEventListener('keydown',tecla,true); ov.remove(); };
+  const tecla=ev=>{ if(ev.key==='Escape'){ ev.stopPropagation(); ev.preventDefault(); fin(); } };
+  [tipo,cant,mot].forEach(x=>{ x.addEventListener('input',calc); x.addEventListener('change',calc); });
+  bC.onclick=fin;
+  bK.onclick=()=>{ const r=calc(); if(r.e) return; fin(); _movEnviar(m,{codigo,tipo:r.t,cantidad:r.n,motivo:r.mt},r.res,saldo); };
+  document.addEventListener('keydown',tecla,true);
+  ov.addEventListener('click',ev=>{ if(ev.target===ov) fin(); });
+  [h,sub,l1,tipo,l2,cant,l3,mot,info,err].forEach(x=>box.appendChild(x)); ac.appendChild(bC); ac.appendChild(bK); box.appendChild(ac);
+  ov.appendChild(box); document.body.appendChild(ov); calc();
+  try{ cant.focus(); }catch(e){}
+}
+// Guardado optimista: el saldo cambia al instante; si el servidor rechaza, vuelve al saldo anterior
+async function _movEnviar(m, op, saldoNuevo, saldoAntes){
+  m.cantidad=saldoNuevo; m._estadoGuardado='mov';
+  _movRefrescar(m.codigo);
+  let res;
+  try{ res=await apiPostAsync('mobiliario','movimiento_mob',{...op,_opId:_generarOpId()},60000); }
+  catch(e){ res={ok:false,error:'NETWORK'}; }
+  delete m._estadoGuardado;
+  if(!res || res.ok===false){
+    const disp=(res && res.disponible!==undefined && isFinite(Number(res.disponible)))?Number(res.disponible):null;
+    m.cantidad = disp!==null ? disp : saldoAntes;
+    _movRefrescar(m.codigo);
+    showToast('⚠ No se registró el movimiento en '+m.codigo+': '+_textoErr(res,'sin respuesta')+(res&&res.error==='TIMEOUT'?'':' El saldo volvió a '+m.cantidad+'.'),'error');
+    return;
+  }
+  m.cantidad=_cantMob(res.saldo!==undefined?res.saldo:saldoNuevo);
+  _r3AplicarVersion(m,res);
+  try{ const ab=_r3Abierto['mobiliario:'+m.codigo]; if(ab){ ab.version=m._version; ab.base={...ab.base,cantidad:m.cantidad,_version:m._version}; } }catch(e){}
+  _movRefrescar(m.codigo);
+  showToast('✅ Movimiento registrado en '+m.codigo+': saldo '+m.cantidad,'success');
+}
+
+/* ── F7: renombrar con cascada (solo administrador) y eliminar en uso ── */
+const _F7_ROT=[['activos','activo','activos'],['mobiliario','mueble','muebles'],['tickets','ticket','tickets'],['licencias','licencia','licencias'],['personas','persona','personas'],['espacios','espacio','espacios'],['departamentos','departamento','departamentos'],['usuarios','usuario','usuarios']];
+function _f7Resumen(c){
+  const t=[]; c=c||{};
+  _F7_ROT.forEach(r=>{ const n=Number(c[r[0]]); if(isFinite(n)&&n>0) t.push(n+' '+(n===1?r[1]:r[2])); });
+  return t.join(', ').replace(/, ([^,]*)$/,' y $1');
+}
+async function _f7Dependencias(hoja, codigo){
+  try{
+    const x=await _lectJson(c=>API+'?action=dependencias&hoja='+encodeURIComponent(hoja)+'&codigo='+encodeURIComponent(codigo)+c+'&t='+Date.now(),{mode:'cors',signal:AbortSignal.timeout(20000)});
+    if(x.ok && x.d && x.d.ok) return x.d;
+    return {ok:false,error:(x.d&&x.d.error)||'NETWORK'};
+  }catch(e){ return {ok:false,error:'NETWORK'}; }
+}
+function _f7Confirmar(titulo, texto, boton){ // aviso simple Aceptar/Cancelar (sin escribir código)
+  return new Promise(resolve=>{
+    const ov=document.createElement('div'); ov.id='f7-ov';
+    ov.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:100000;display:flex;align-items:center;justify-content:center;padding:16px';
+    const box=document.createElement('div'); box.setAttribute('role','dialog'); box.setAttribute('aria-modal','true');
+    box.style.cssText='background:#fff;color:#1a1a1a;border-radius:10px;max-width:440px;width:100%;padding:18px;box-shadow:0 10px 40px rgba(0,0,0,.4);font-size:14px;line-height:1.5';
+    const h=document.createElement('div'); h.style.cssText='font-weight:700;font-size:16px;margin-bottom:8px'; h.textContent=titulo;
+    const p=document.createElement('div'); p.id='f7-texto'; p.textContent=texto;
+    const ac=document.createElement('div'); ac.style.cssText='display:flex;gap:8px;justify-content:flex-end;margin-top:14px';
+    const bC=document.createElement('button'); bC.type='button'; bC.id='f7-cancelar'; bC.textContent='Cancelar'; bC.style.cssText='padding:9px 14px;border:1px solid #bbb;background:#fff;border-radius:6px;font-size:14px;cursor:pointer';
+    const bK=document.createElement('button'); bK.type='button'; bK.id='f7-aceptar'; bK.textContent=boton||'Continuar'; bK.style.cssText='padding:9px 14px;border:0;background:#1B3A6B;color:#fff;border-radius:6px;font-size:14px;font-weight:600;cursor:pointer';
+    const fin=v=>{ document.removeEventListener('keydown',tecla,true); ov.remove(); resolve(v); };
+    const tecla=e=>{ if(e.key==='Escape'){ e.stopPropagation(); e.preventDefault(); fin(false); } };
+    bC.onclick=()=>fin(false); bK.onclick=()=>fin(true); document.addEventListener('keydown',tecla,true);
+    box.appendChild(h); box.appendChild(p); ac.appendChild(bC); ac.appendChild(bK); box.appendChild(ac); ov.appendChild(box); document.body.appendChild(ov);
+    try{ bK.focus(); }catch(e){}
+  });
+}
+// Antes de guardar un cambio de NOMBRE de departamento/espacio/persona: {seguir, cascada, deps}
+async function _f7Preparar(hoja, codigo, nombreAnterior, nombreNuevo){
+  if(!session || session.rol!=='admin') return {seguir:true,cascada:false,deps:null}; // sin permiso de cascada: el servidor responde DEPENDENCIAS si está en uso
+  const d=await _f7Dependencias(hoja,codigo);
+  if(!d.ok){ showToast('⚠ No se pudo revisar qué registros usan «'+nombreAnterior+'»: '+_textoErr(d,'Intenta de nuevo.'),'error'); return {seguir:false}; }
+  if(!(Number(d.total)>0)) return {seguir:true,cascada:false,deps:d};
+  const ok=await _f7Confirmar('Renombrar «'+nombreAnterior+'»','Se actualizarán '+_f7Resumen(d)+' para que usen «'+nombreNuevo+'». Los historiales no se modifican. ¿Continuar?','Renombrar y actualizar');
+  return ok ? {seguir:true,cascada:true,deps:d} : {seguir:false};
+}
+// Antes de eliminar (solo admin ve los conteos): devuelve true si está en uso y ya avisó
+async function _f7EnUso(hoja, codigo, nombre){
+  if(!session || session.rol!=='admin') return false;
+  const d=await _f7Dependencias(hoja,codigo);
+  if(d.ok && Number(d.total)>0){
+    await _f7Confirmar('No se puede eliminar «'+nombre+'»','Lo usan '+_f7Resumen(d)+'. Reasigna esos registros a otro valor y vuelve a intentar.','Entendido');
+    return true;
+  }
+  return false;
+}
+
 window.addEventListener('pagehide',_g7Vaciar);
 
 // Reapertura de un ticket cerrado: pide el motivo
@@ -2565,7 +2739,7 @@ async function _cargarDatosSecundariosMobile(){
     if(rawEsp){espacios=rawEsp.map(r=>({...r}));}
     if(rawPer){personas=rawPer.map(r=>({...r}));}
     _r3Anotar('departamentos',rawDep);_r3Anotar('espacios',rawEsp);_r3Anotar('personas',rawPer);_r3Anotar('mobiliario',rawMob);
-    if(rawMob){mobiliario=rawMob.map(r=>({...r,cantidad:parseInt(r.cantidad)||1,valor:parseFloat(r.valor)||0,historial:parseHist(r.historial)}));}
+    if(rawMob){mobiliario=rawMob.map(r=>({...r,cantidad:_cantMob(r.cantidad),valor:parseFloat(r.valor)||0,historial:parseHist(r.historial)}));}
     saveCache();
   }catch(e){
     console.warn('[SAGAE] Carga secundaria móvil parcial:', e.message);
@@ -3977,6 +4151,18 @@ function openActivoDetalle(codigo){
 // versión web, para que un historial creado desde el celular se lea igual allá.
 let _mobEaEstadoOriginal = null;
 
+// F6: un activo en descarte solo lo saca el administrador, con motivo (el servidor lo vuelve a comprobar)
+function _mobEaActualizarDescarte(){
+  const sel=document.getElementById('mob-ea-estado'); if(!sel) return;
+  const enDescarte = _mobEaEstadoOriginal==='descarte';
+  const admin = !!(session && session.rol==='admin');
+  ['activo','disponible','mantenimiento'].forEach(v=>{ const op=sel.querySelector('option[value="'+v+'"]'); if(op){ op.hidden=enDescarte&&!admin; op.disabled=enDescarte&&!admin; } });
+  const nota=document.getElementById('mob-ea-descarte-nota'), mw=document.getElementById('mob-ea-descarte-motivo-wrap');
+  const pideMotivo = enDescarte && admin && sel.value!=='descarte';
+  if(nota) nota.style.display = (enDescarte&&!admin) ? 'block' : 'none';
+  if(mw) mw.style.display = pideMotivo ? 'block' : 'none';
+  if(!pideMotivo){ const mi=document.getElementById('mob-ea-motivo-estado'); if(mi){ mi.value=''; try{ _fvMarcar('mob-ea-motivo-estado',''); }catch(e){} } }
+}
 function _mobEaActualizarBloquesMant(){
   const sel     = document.getElementById('mob-ea-estado');
   const entrada = document.getElementById('mob-ea-entrada-mant-wrap');
@@ -3987,6 +4173,7 @@ function _mobEaActualizarBloquesMant(){
   const sale  = _mobEaEstadoOriginal === 'mantenimiento' && actual !== 'mantenimiento';
   entrada.style.display = entra ? 'block' : 'none';
   salida.style.display  = sale  ? 'block' : 'none';
+  _mobEaActualizarDescarte();
   if(entra){
     const n = document.getElementById('mob-ea-entrega-nombre');
     const e = document.getElementById('mob-ea-entrega-email');
@@ -4735,6 +4922,13 @@ async function guardarNuevoActivoMobile(){
   }
   if(existente && existente._guardando){ showMobToast('Este activo aún se está guardando. Espera un momento.'); return; }
   if(_bloqueadoPorPendienteMob(existente)) return;
+  // F6: salir de descarte = solo admin y con motivo (3 a 300)
+  let _motEstM='';
+  if(existente && (existente.estado||'')==='descarte' && (document.getElementById('mob-ea-estado')?.value||'')!=='descarte'){
+    if(session.rol!=='admin'){ showMobToast('Solo el administrador puede sacar un activo de descarte.'); return; }
+    _motEstM=(document.getElementById('mob-ea-motivo-estado')?.value||'').trim();
+    if(_motEstM.length<3||_motEstM.length>300){ _mobEaActualizarDescarte(); _fvMarcar('mob-ea-motivo-estado','Indica el motivo de la salida de descarte (de 3 a 300 caracteres).'); showMobToast('Falta el motivo de la salida de descarte.'); return; }
+  }
   _spinnerBtnMob(btn, true, editCodigo ? 'Guardando cambios…' : 'Guardando…');
   try{
     if(existente && existente._histLigero && !(await _completarActivoMob(existente))){
@@ -4839,6 +5033,7 @@ async function guardarNuevoActivoMobile(){
     // muestra "⏳ Guardando…" y el resultado real llega en segundo plano.
     const _antesCods = new Set(activos.map(a=>a.codigo));
     const envio = {...payload, _opId:_generarOpId()};
+    if(_motEstM) envio.motivoEstado=_motEstM; // F6
     let claveLocal;
     if(editCodigo){
       const prev = {...existente, historial:parseHist(existente.historial).slice()};

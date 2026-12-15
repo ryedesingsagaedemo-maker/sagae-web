@@ -1480,7 +1480,8 @@ tr.gd-pend .gd-marca,.k-card.gd-pend .gd-marca{pointer-events:auto;}
         </div>
         <div class="f-row">
           <div class="f-lbl">Cantidad *</div>
-          <input class="f-inp" id="mob-cantidad" type="number" min="1" max="500" step="1" inputmode="numeric" data-nn="1" data-int="1" placeholder="1" oninput="_mobActualizarModo()">
+          <input class="f-inp" id="mob-cantidad" type="number" min="0" max="500" step="1" inputmode="numeric" data-nn="1" data-int="1" placeholder="1" oninput="_mobActualizarModo()">
+          <div id="mob-mov-wrap" style="display:none;margin-top:6px"><button type="button" class="btn" id="mob-mov-btn" onclick="abrirMovimientoMob(document.getElementById('mod-mob')._editCodigo)" style="font-size:12px;padding:5px 12px">± Registrar movimiento</button><div style="font-size:11px;color:var(--text3);margin-top:3px">La cantidad no se edita aquí: se cambia con un movimiento (entrada, salida o ajuste).</div></div>
         </div>
         <div class="f-row">
           <div class="f-lbl">Condición *</div>
@@ -2057,6 +2058,13 @@ tr.gd-pend .gd-marca,.k-card.gd-pend .gd-marca{pointer-events:auto;}
 </select></div>
     <div class="f-row"><div class="f-lbl">Estado *</div><select class="f-inp f-sel" id="ea-estado" onchange="_eaActualizarBloquesMant()"><option value="activo">Activo</option><option value="disponible">Disponible</option><option value="mantenimiento">Mantenimiento</option><option value="descarte">Descarte</option></select></div>
   </div>
+  <div id="ea-descarte-wrap" style="display:none;margin:0 0 10px">
+    <div id="ea-descarte-nota" style="display:none;font-size:12px;color:var(--amber);background:var(--amber-l);border:1px solid var(--amber-m);border-radius:6px;padding:8px 10px">Solo el administrador puede sacar un activo de descarte.</div>
+    <div id="ea-descarte-motivo-wrap" style="display:none;background:#FFF8E6;border:1px solid #F0D58A;border-radius:6px;padding:8px;">
+      <div class="f-lbl">Motivo de la salida de descarte *</div>
+      <input class="f-inp" id="ea-motivo-estado" maxlength="300" placeholder="¿Por qué este activo deja de estar en descarte? (mínimo 3 caracteres)" oninput="if(this.value.trim().length>=3)_fvMarcar('ea-motivo-estado','')">
+    </div>
+  </div>
   <div class="f-2">
     <div class="f-row"><div class="f-lbl" id="lbl-ea-marca">Marca</div><input class="f-inp" id="ea-marca" list="dl-marcas" autocomplete="off" placeholder="Dell, HP..."></div>
     <datalist id="dl-marcas"></datalist>
@@ -2608,7 +2616,7 @@ function _r3Norm(h, r){
   const o = {...r};
   if(h==='activos'){ o.id=r.codigo; o.valor=parseFloat(r.valor)||0; o.vida=parseInt(r.vida)||3; o.historial=parseHist(r.historial); }
   else if(h==='tickets'){ o.id=r.codigo; o.avance=parseInt(r.avance)||0; o.historial=parseHist(r.historial); }
-  else if(h==='mobiliario'){ o.cantidad=parseInt(r.cantidad)||1; o.valor=parseFloat(r.valor)||0; o.historial=parseHist(r.historial); }
+  else if(h==='mobiliario'){ o.cantidad=_cantMob(r.cantidad); o.valor=parseFloat(r.valor)||0; o.historial=parseHist(r.historial); }
   else if(h==='licencias'){ o.costoAnual=parseFloat(r.costoAnual)||0; o.cantidadTotal=parseInt(r.cantidadTotal)||0; o.instalaciones=parseHist(r.instalaciones); o.historial=parseHist(r.historial); }
   return o;
 }
@@ -3636,7 +3644,7 @@ async function _cargarDatosSecundarios(){
     usuarios = rawU.map(r=>({...r}));
     auditLog = rawAud.slice().reverse();
     mobiliario = Array.isArray(rawMob0) ? rawMob0.map(r=>({
-      ...r, cantidad:parseInt(r.cantidad)||1, valor:parseFloat(r.valor)||0, historial:parseHist(r.historial)
+      ...r, cantidad:_cantMob(r.cantidad), valor:parseFloat(r.valor)||0, historial:parseHist(r.historial)
     })) : [];
     _reinyectarPendientes('mobiliario');
     _r3Anotar('mobiliario',rawMob0); _r3Anotar('licencias',rawLic0); _r3Anotar('personas',rawPer0); _r3Anotar('espacios',rawEsp0); _r3Anotar('departamentos',rawDep0);
@@ -4520,6 +4528,19 @@ let _eaEstadoOriginal = null;
 // Los bloques de constancia aparecen solo en ese cruce. Lo que se escribe
 // aquí viaja en el evento del historial, que es de donde el backend saca las
 // filas "Entregado por" y "Devuelto a" del correo de aviso.
+// F6: un activo en descarte solo lo saca el administrador, con motivo (el servidor lo vuelve a comprobar)
+function _eaActualizarDescarte(){
+  const sel=document.getElementById('ea-estado'); if(!sel) return;
+  const enDescarte = _eaEstadoOriginal==='descarte';
+  const admin = !!(session && session.rol==='admin');
+  ['activo','disponible','mantenimiento'].forEach(v=>{ const op=sel.querySelector('option[value="'+v+'"]'); if(op){ op.hidden=enDescarte&&!admin; op.disabled=enDescarte&&!admin; } });
+  const wrap=document.getElementById('ea-descarte-wrap'), nota=document.getElementById('ea-descarte-nota'), mw=document.getElementById('ea-descarte-motivo-wrap');
+  const pideMotivo = enDescarte && admin && sel.value!=='descarte';
+  if(nota) nota.style.display = (enDescarte&&!admin) ? 'block' : 'none';
+  if(mw) mw.style.display = pideMotivo ? 'block' : 'none';
+  if(wrap) wrap.style.display = ((enDescarte&&!admin)||pideMotivo) ? 'block' : 'none';
+  if(!pideMotivo){ const mi=document.getElementById('ea-motivo-estado'); if(mi){ mi.value=''; try{ _fvMarcar('ea-motivo-estado',''); }catch(e){} } }
+}
 function _eaActualizarBloquesMant(){
   const sel     = document.getElementById('ea-estado');
   const entrada = document.getElementById('ea-entrada-mant-wrap');
@@ -4530,6 +4551,7 @@ function _eaActualizarBloquesMant(){
   const sale  = _eaEstadoOriginal === 'mantenimiento' && actual !== 'mantenimiento';
   entrada.style.display = entra ? 'block' : 'none';
   salida.style.display  = sale  ? 'block' : 'none';
+  _eaActualizarDescarte();
   if(entra){
     const n = document.getElementById('ea-entrega-nombre');
     const e = document.getElementById('ea-entrega-email');
@@ -4681,6 +4703,13 @@ async function saveActivo(){
     const motivo=document.getElementById('ea-motivo').value.trim();if(!motivo){alert('El motivo es obligatorio.');return;}
     const a=activos.find(x=>x.codigo===editId);if(!a)return;
     if(a._estadoGuardado){showToast('Este activo tiene un guardado pendiente. Espera la confirmación o usa «Reintentar» en su fila.','');return;}
+    // F6: salir de descarte = solo admin y con motivo (3 a 300)
+    let _motEst='';
+    if((a.estado||'')==='descarte' && document.getElementById('ea-estado').value!=='descarte'){
+      if(session.rol!=='admin'){ showToast('Solo el administrador puede sacar un activo de descarte.','error'); return; }
+      _motEst=document.getElementById('ea-motivo-estado').value.trim();
+      if(_motEst.length<3||_motEst.length>300){ _eaActualizarDescarte(); _fvMarcar('ea-motivo-estado','Indica el motivo de la salida de descarte (de 3 a 300 caracteres).'); showToast('Falta el motivo de la salida de descarte.','error'); document.getElementById('ea-motivo-estado').focus(); return; }
+    }
     const _snapAct={...a, historial:(a.historial||[]).slice()};
     const _verAbA=_r3VersionAbierta('activos',editId,a), _baseAbA=_r3BaseAbierta('activos',editId,_snapAct); _r3Cerrar('activos',editId);
     const cambios=[];
@@ -4769,7 +4798,7 @@ async function saveActivo(){
     guardarOptimista('activos', a, {
       accion:'update', nombre:a.codigo, key:'edit-act-'+a.codigo, vistas:['activos','dashboard'], base:_baseAbA,
       fvClave:'activo', borrador:_borAct, revertir:()=>Object.assign(a,_snapAct), reabrir:()=>openActivo(a.codigo),
-      payload:()=>({..._limpiarReg(a), _version:_verAbA}),
+      payload:()=>({..._limpiarReg(a), _version:_verAbA, ...(_motEst?{motivoEstado:_motEst}:{})}),
       alConfirmar: async(res)=>{
         audit('EDITAR','Activo',a.codigo,det);
         if(res && res._cola) showToast('⚠ Sin conexión: los cambios de '+a.codigo+' quedaron en cola y se enviarán solos.','error');
@@ -6491,7 +6520,7 @@ function showDetalleMob(codigo){
     <div class="det-header">
       <div class="det-icon">${_escHtml(TIPO_ICON[mobiliarioActual.tipo]||'📦')}</div>
       <div style="flex:1"><div class="det-title">${_escHtml(mobiliarioActual.nombre)}</div>
-        <div class="det-code">${_escHtml(mobiliarioActual.codigo)} · ${_escHtml(mobiliarioActual.tipo||'')} · ${_escHtml((mobiliarioActual.cantidad||1)>1 ? 'Lote de '+mobiliarioActual.cantidad+' unidades' : 'Unidad individual')}</div>
+        <div class="det-code">${_escHtml(mobiliarioActual.codigo)} · ${_escHtml(mobiliarioActual.tipo||'')} · ${_escHtml((_cantMob(mobiliarioActual.cantidad))>1 ? 'Lote de '+mobiliarioActual.cantidad+' unidades' : 'Unidad individual')}</div>
         <div style="margin-top:6px;display:flex;gap:5px;flex-wrap:wrap"><span class="badge" style="background:var(--bg2);color:var(--text2)">${_escHtml(mobiliarioActual.condicion||'—')}</span><span class="badge" style="background:var(--bg2);color:var(--text2)">${_escHtml(mobiliarioActual.depto||'Sin depto')}</span></div>
       </div>
     </div>
@@ -6502,7 +6531,7 @@ function showDetalleMob(codigo){
       <div class="det-field"><div class="det-fl">Color</div><div class="det-fv">${_escHtml(mobiliarioActual.color||'—')}</div></div>
       <div class="det-field"><div class="det-fl">Fecha de adquisición</div><div class="det-fv">${_escHtml(fmtFecha(mobiliarioActual.fecha))}</div></div>
       <div class="det-field"><div class="det-fl">Valor unitario</div><div class="det-fv">$${_escHtml((mobiliarioActual.valor||0).toLocaleString())}</div></div>
-      <div class="det-field"><div class="det-fl">Valor total</div><div class="det-fv" style="color:#3B6D11;font-weight:700">$${_escHtml(((mobiliarioActual.valor||0)*(mobiliarioActual.cantidad||1)).toLocaleString())}</div></div>
+      <div class="det-field"><div class="det-fl">Valor total</div><div class="det-fv" style="color:#3B6D11;font-weight:700">$${_escHtml(((mobiliarioActual.valor||0)*(_cantMob(mobiliarioActual.cantidad))).toLocaleString())}</div></div>
       ${mobiliarioActual.foto ? `
       <div class="det-field" style="grid-column:1/-1">
         <div class="det-fl">📎 Foto / Documento</div>
@@ -6517,6 +6546,7 @@ function showDetalleMob(codigo){
       </div>` : ''}
     </div>
     ${mobiliarioActual.obs?`<div style="background:var(--bg2);border-radius:var(--r-md);padding:9px 12px;font-size:12px;color:var(--text2);margin-bottom:14px;border:1px solid var(--border)">${_escHtml(mobiliarioActual.obs)}</div>`:''}
+    <div style="margin-bottom:14px"><div class="sec-title" style="display:flex;justify-content:space-between;align-items:center;gap:8px"><span>Movimientos (saldo: ${_escHtml(_cantMob(mobiliarioActual.cantidad))})</span>${(['admin','tecnico','inventario'].includes(session.rol)&&mobiliarioActual.estado!=='eliminado')?`<button class="btn" id="det-mob-mov-btn" onclick="abrirMovimientoMob('${_jsArg(mobiliarioActual.codigo)}')" style="font-size:12px;padding:4px 12px">± Registrar movimiento</button>`:''}</div><div id="det-mob-movs" style="font-size:12px;color:var(--text3)"></div></div>
     <div><div class="sec-title">Historial completo (${(mobiliarioActual.historial||[]).length} eventos)</div>
       ${(mobiliarioActual.historial||[]).map(h=>
         '<div class="hist-item"><div class="hist-dot '+(_escHtml(h.color||''))+'"></div>' +
@@ -6539,12 +6569,13 @@ function showDetalleMob(codigo){
           🏷️ Imprimir etiqueta
         </button>
       </div>
-      ${(mobiliarioActual.cantidad||1)>1?`<div style="margin-top:12px;background:var(--amber-l);border:1px solid var(--amber-m);border-radius:8px;padding:10px 12px;font-size:12px;color:var(--amber);line-height:1.5">
+      ${(_cantMob(mobiliarioActual.cantidad))>1?`<div style="margin-top:12px;background:var(--amber-l);border:1px solid var(--amber-m);border-radius:8px;padding:10px 12px;font-size:12px;color:var(--amber);line-height:1.5">
         Este código identifica un <strong>lote de ${_escHtml(mobiliarioActual.cantidad)} unidades</strong>: una sola etiqueta para todas.
         ${(PERMS[session.rol]||{}).edit?`<div style="margin-top:8px;text-align:center"><button class="btn" onclick="dividirLoteMobiliario('${_jsArg(mobiliarioActual.codigo)}')" style="font-size:12px;padding:6px 14px">✂ Dividir en registros individuales</button></div>`:''}
       </div>`:''}
     </div>`:''}`;
   go('detalle-mob',document.getElementById('nav-detalle-mob'));
+  _movCargarLista(mobiliarioActual.codigo,'det-mob-movs');
   if(['admin','tecnico','inventario'].includes(session.rol)){
     setTimeout(()=>{
       generarBarcode('det-mob-barcode-svg', mobiliarioActual.codigo);
@@ -6855,8 +6886,8 @@ function renderDash(){
   // ── MOBILIARIO en Dashboard ──────────────────────────────────
   const mob = Array.isArray(mobiliario) ? mobiliario.filter(m=>m.estado!=='eliminado') : [];
   const mobTotal    = mob.length;
-  const mobUnidades = mob.reduce((s,m)=>s+(parseInt(m.cantidad)||1),0);
-  const mobVal      = mob.reduce((s,m)=>s+(parseFloat(m.valor)||0)*(parseInt(m.cantidad)||1),0);
+  const mobUnidades = mob.reduce((s,m)=>s+(_cantMob(m.cantidad)),0);
+  const mobVal      = mob.reduce((s,m)=>s+(parseFloat(m.valor)||0)*(_cantMob(m.cantidad)),0);
   const mobBueno    = _mobUnidades(mob,'bueno');
   const mobRegular  = _mobUnidades(mob,'regular');
   const mobDeteri   = _mobUnidades(mob,'deteriorado');
@@ -8981,7 +9012,7 @@ document.addEventListener('keydown', ev=>{
 fvRegistrar('activo',{hoja:'activos',
   campos:{nombre:'ea-nombre',tipo:'ea-tipo',estado:'ea-estado',marca:'ea-marca',modelo:'ea-modelo',serial:'ea-serial',ubicacion:'ea-ubicacion',depto:'ea-depto',asignadoEmail:'ea-asignado-email',compra:'ea-compra',garantia:'ea-garantia',valor:'ea-valor',vida:'ea-vida',obs:'ea-obs'},
   etiquetas:{nombre:'nombre',tipo:'tipo',estado:'estado',marca:'marca',modelo:'modelo',serial:'serie',ubicacion:'ubicación',depto:'departamento',asignadoEmail:'correo',compra:'fecha de compra',garantia:'garantía',valor:'valor',vida:'vida útil',obs:'observaciones'},
-  extras:['ea-motivo'],
+  extras:['ea-motivo','ea-motivo-estado'],
   fijos:()=>({codigo:document.getElementById('ea-id').value}),
   anterior:()=>{ const id=document.getElementById('ea-id').value; return id ? (activos.find(x=>x.codigo===id)||null) : null; },
   abierto:()=>document.getElementById('mod-activo').classList.contains('open')});
@@ -9070,8 +9101,8 @@ function fmtFechaPa(valor, conHora){
 
 /* ── G8: texto de un error del servidor (una sola tabla: _MSG_ERR_SERVIDOR) ── */
 function _g8Conteos(res){
-  const c=(res && (res.conteos||res.dependencias))||res||{}; const t=[];
-  [['activos','activo(s)'],['mobiliario','de mobiliario'],['tickets','ticket(s)'],['licencias','licencia(s)'],['personas','persona(s)'],['espacios','espacio(s)'],['usuarios','usuario(s)'],['departamentos','departamento(s)']].forEach(p=>{
+  let c=(res && (res.dependencias||res.conteos))||res||{}; if(c && c.conteos && typeof c.conteos==='object') c=c.conteos; const t=[];
+  [['activos','activo(s)'],['mobiliario','mueble(s)'],['tickets','ticket(s)'],['licencias','licencia(s)'],['personas','persona(s)'],['espacios','espacio(s)'],['usuarios','usuario(s)'],['departamentos','departamento(s)']].forEach(p=>{
     const n=Number(c[p[0]]); if(isFinite(n) && n>0) t.push(n+' '+p[1]);
   });
   return t.join(', ');
@@ -9288,6 +9319,173 @@ function _g7Vaciar(){
 }
 async function _g7EnviarYa(){ const its=[..._g7Pend.values()]; for(const it of its) await _g7Enviar(it); } // cerrar sesión: se espera la respuesta de lo que esté en espera
 function _g7Soltar(){ try{ _g7Pend.forEach(it=>{ clearTimeout(it.tm); clearInterval(it.iv); try{ it.fila.remove(); }catch(e){} }); _g7Pend.clear(); }catch(e){} } // sesión expirada: no hay con qué enviar
+/* ═══════════════ R4b fase 2 (sw v4.8) · F4 movimientos de mobiliario · F7 cascada ═══════════════ */
+function _movRefrescar(codigo){ // F4 web: lista, detalle abierto y formulario de edición abierto
+  try{ renderMobiliario(); renderDash(); }catch(e){}
+  try{ if(mobiliarioActual && mobiliarioActual.codigo===codigo && document.getElementById('pnl-detalle-mob').classList.contains('on')) showDetalleMob(codigo); }catch(e){}
+  try{ const mod=document.getElementById('mod-mob'); if(mod && mod.classList.contains('open') && mod._editCodigo===codigo){ const m=mobiliario.find(x=>x.codigo===codigo); if(m){ document.getElementById('mob-cantidad').value=_cantMob(m.cantidad); _mobActualizarModo(); } } }catch(e){}
+}
+function _cantMob(v){ const n=parseInt(v); return isNaN(n)?1:n; } // el saldo 0 es válido: no se convierte en 1
+function _movTipoTxt(t){ return {inicial:'Inicial',entrada:'Entrada',salida:'Salida',ajuste:'Ajuste'}[t]||String(t||''); }
+async function apiGetMovimientos(codigo){
+  try{
+    const x=await _lectJson(c=>API+'?action=movimientos&codigo='+encodeURIComponent(codigo)+c+'&t='+Date.now(),{mode:'cors',signal:AbortSignal.timeout(20000)});
+    if(x.ok && x.d && x.d.ok) return {ok:true, movimientos:Array.isArray(x.d.movimientos)?x.d.movimientos:[], total:x.d.total};
+    return {ok:false, error:(x.d&&x.d.error)||'NETWORK', message:x.d&&x.d.message};
+  }catch(e){ return {ok:false, error:'NETWORK'}; }
+}
+// Dibuja la lista «Movimientos» (más nuevo primero) dentro del elemento con ese id
+async function _movCargarLista(codigo, elId){
+  const el=document.getElementById(elId); if(!el) return;
+  el.textContent='Cargando movimientos…';
+  const r=await apiGetMovimientos(codigo);
+  const el2=document.getElementById(elId); if(!el2) return; // la pantalla cambió
+  el2.textContent='';
+  if(!r.ok){ el2.textContent='No se pudieron cargar los movimientos. '+_textoErr(r,'Intenta de nuevo.'); return; }
+  if(!r.movimientos.length){ el2.textContent='Sin movimientos registrados todavía (el primero crea el saldo inicial).'; return; }
+  r.movimientos.forEach(m=>{
+    const fila=document.createElement('div'); fila.className='mov-fila';
+    fila.style.cssText='border-bottom:1px solid #e5e5e5;padding:6px 0;font-size:12px;line-height:1.45';
+    const d=Number(m.delta), signo=isFinite(d)?(d>0?'+'+d:String(d)):'';
+    const a=document.createElement('div'); const b=document.createElement('strong'); b.textContent=_movTipoTxt(m.tipo);
+    a.appendChild(b); a.appendChild(document.createTextNode(' '+signo+' → saldo '+m.saldo));
+    const c=document.createElement('div'); c.style.cssText='color:#555';
+    c.textContent=String(m.motivo||'')+' · '+String(m.usuario||'—')+' · '+fmtFechaPa(m.fecha,true);
+    fila.appendChild(a); fila.appendChild(c); el2.appendChild(fila);
+  });
+}
+// Ventana «Registrar movimiento»: tipo, cantidad (o conteo físico), motivo, saldo resultante a la vista
+function abrirMovimientoMob(codigo){
+  const m=mobiliario.find(x=>x.codigo===codigo);
+  if(!m){ showToast('No se encontró el elemento.','error'); return; }
+  if(!session || !['admin','tecnico','inventario'].includes(session.rol)){ showToast('Tu rol no puede registrar movimientos de mobiliario.','error'); return; }
+  if(m.estado==='eliminado'){ showToast('Este elemento está eliminado: no admite movimientos.','error'); return; }
+  if(m._estadoGuardado){ showToast('Este elemento tiene un guardado pendiente. Espera la confirmación.',''); return; }
+  const saldo=_cantMob(m.cantidad);
+  const ov=document.createElement('div'); ov.id='mov-ov';
+  ov.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:100000;display:flex;align-items:center;justify-content:center;padding:16px';
+  const box=document.createElement('div'); box.setAttribute('role','dialog'); box.setAttribute('aria-modal','true');
+  box.style.cssText='background:#fff;color:#1a1a1a;border-radius:10px;max-width:440px;width:100%;padding:18px;box-shadow:0 10px 40px rgba(0,0,0,.4);font-size:14px;line-height:1.5;max-height:92vh;overflow:auto';
+  const mk=(t,css,txt)=>{ const e=document.createElement(t); if(css) e.style.cssText=css; if(txt!==undefined) e.textContent=txt; return e; };
+  const inp='width:100%;box-sizing:border-box;padding:9px;border:1px solid #bbb;border-radius:6px;font-size:15px;margin-bottom:10px';
+  const h=mk('div','font-weight:700;font-size:16px;margin-bottom:4px','Registrar movimiento · '+codigo);
+  const sub=mk('div','font-size:12px;color:#555;margin-bottom:10px',String(m.nombre||''));
+  const l1=mk('label','display:block;font-size:12px;margin-bottom:3px','Tipo'); l1.setAttribute('for','mov-tipo');
+  const tipo=mk('select',inp); tipo.id='mov-tipo';
+  [['entrada','Entrada (llegan unidades)'],['salida','Salida (se retiran unidades)'],['ajuste','Ajuste (conteo físico)']].forEach(p=>{ const o=document.createElement('option'); o.value=p[0]; o.textContent=p[1]; tipo.appendChild(o); });
+  const l2=mk('label','display:block;font-size:12px;margin-bottom:3px','Cantidad'); l2.setAttribute('for','mov-cantidad'); l2.id='mov-lbl-cant';
+  const cant=mk('input',inp); cant.id='mov-cantidad'; cant.type='number'; cant.min='0'; cant.step='1'; cant.setAttribute('inputmode','numeric');
+  const l3=mk('label','display:block;font-size:12px;margin-bottom:3px','Motivo (obligatorio)'); l3.setAttribute('for','mov-motivo');
+  const mot=mk('input',inp); mot.id='mov-motivo'; mot.type='text'; mot.maxLength=300; mot.autocomplete='off'; mot.placeholder='Ej: compra de 10 sillas, daño, conteo del inventario';
+  const info=mk('div','background:#F0F4FB;border-radius:6px;padding:8px 10px;font-size:13px;margin-bottom:6px'); info.id='mov-saldo';
+  const err=mk('div','color:#991B1B;font-size:12px;min-height:18px;margin-bottom:6px'); err.id='mov-err'; err.setAttribute('role','alert');
+  const ac=mk('div','display:flex;gap:8px;justify-content:flex-end;margin-top:8px');
+  const bC=mk('button','padding:9px 14px;border:1px solid #bbb;background:#fff;border-radius:6px;font-size:14px;cursor:pointer','Cancelar'); bC.type='button'; bC.id='mov-cancelar';
+  const bK=mk('button','padding:9px 14px;border:0;background:#1B3A6B;color:#fff;border-radius:6px;font-size:14px;font-weight:600;cursor:pointer','Registrar'); bK.type='button'; bK.id='mov-confirmar';
+  const calc=()=>{
+    const t=tipo.value, raw=cant.value.trim(), n=raw===''?NaN:Number(raw), mt=mot.value.trim();
+    l2.textContent = t==='ajuste' ? 'Conteo físico (unidades que hay realmente)' : 'Cantidad';
+    let res=NaN, e='';
+    if(raw===''||!Number.isInteger(n)||n<0) e='Escribe un número entero.';
+    else if(t!=='ajuste' && (n<1||n>500)) e='Entre 1 y 500 unidades por movimiento.';
+    else if(t==='ajuste' && n>100000) e='El conteo máximo es 100000.';
+    else{
+      res = t==='entrada' ? saldo+n : t==='salida' ? saldo-n : n;
+      if(res<0) e='No hay unidades suficientes: el saldo actual es '+saldo+'.';
+      else if(res>100000) e='El saldo máximo es 100000.';
+      else if(t==='ajuste' && n===saldo) e='El conteo es igual al saldo actual: no hay nada que ajustar.';
+    }
+    if(!e && (mt.length<3||mt.length>300)) e='Escribe el motivo (de 3 a 300 caracteres).';
+    info.textContent='Saldo actual: '+saldo+'  →  saldo resultante: '+(isNaN(res)?'—':res);
+    info.style.color=(!isNaN(res)&&res<0)?'#991B1B':'#1a1a1a';
+    err.textContent=e; bK.disabled=!!e; bK.style.opacity=e?'.5':'1';
+    return {t,n,mt,res,e};
+  };
+  const fin=()=>{ document.removeEventListener('keydown',tecla,true); ov.remove(); };
+  const tecla=ev=>{ if(ev.key==='Escape'){ ev.stopPropagation(); ev.preventDefault(); fin(); } };
+  [tipo,cant,mot].forEach(x=>{ x.addEventListener('input',calc); x.addEventListener('change',calc); });
+  bC.onclick=fin;
+  bK.onclick=()=>{ const r=calc(); if(r.e) return; fin(); _movEnviar(m,{codigo,tipo:r.t,cantidad:r.n,motivo:r.mt},r.res,saldo); };
+  document.addEventListener('keydown',tecla,true);
+  ov.addEventListener('click',ev=>{ if(ev.target===ov) fin(); });
+  [h,sub,l1,tipo,l2,cant,l3,mot,info,err].forEach(x=>box.appendChild(x)); ac.appendChild(bC); ac.appendChild(bK); box.appendChild(ac);
+  ov.appendChild(box); document.body.appendChild(ov); calc();
+  try{ cant.focus(); }catch(e){}
+}
+// Guardado optimista: el saldo cambia al instante; si el servidor rechaza, vuelve al saldo anterior
+async function _movEnviar(m, op, saldoNuevo, saldoAntes){
+  m.cantidad=saldoNuevo; m._estadoGuardado='mov';
+  _movRefrescar(m.codigo);
+  let res;
+  try{ res=await apiPostAsync('mobiliario','movimiento_mob',{...op,_opId:_generarOpId()},60000); }
+  catch(e){ res={ok:false,error:'NETWORK'}; }
+  delete m._estadoGuardado;
+  if(!res || res.ok===false){
+    const disp=(res && res.disponible!==undefined && isFinite(Number(res.disponible)))?Number(res.disponible):null;
+    m.cantidad = disp!==null ? disp : saldoAntes;
+    _movRefrescar(m.codigo);
+    showToast('⚠ No se registró el movimiento en '+m.codigo+': '+_textoErr(res,'sin respuesta')+(res&&res.error==='TIMEOUT'?'':' El saldo volvió a '+m.cantidad+'.'),'error');
+    return;
+  }
+  m.cantidad=_cantMob(res.saldo!==undefined?res.saldo:saldoNuevo);
+  _r3AplicarVersion(m,res);
+  try{ const ab=_r3Abierto['mobiliario:'+m.codigo]; if(ab){ ab.version=m._version; ab.base={...ab.base,cantidad:m.cantidad,_version:m._version}; } }catch(e){}
+  _movRefrescar(m.codigo);
+  showToast('✅ Movimiento registrado en '+m.codigo+': saldo '+m.cantidad,'success');
+}
+
+/* ── F7: renombrar con cascada (solo administrador) y eliminar en uso ── */
+const _F7_ROT=[['activos','activo','activos'],['mobiliario','mueble','muebles'],['tickets','ticket','tickets'],['licencias','licencia','licencias'],['personas','persona','personas'],['espacios','espacio','espacios'],['departamentos','departamento','departamentos'],['usuarios','usuario','usuarios']];
+function _f7Resumen(c){
+  const t=[]; c=c||{};
+  _F7_ROT.forEach(r=>{ const n=Number(c[r[0]]); if(isFinite(n)&&n>0) t.push(n+' '+(n===1?r[1]:r[2])); });
+  return t.join(', ').replace(/, ([^,]*)$/,' y $1');
+}
+async function _f7Dependencias(hoja, codigo){
+  try{
+    const x=await _lectJson(c=>API+'?action=dependencias&hoja='+encodeURIComponent(hoja)+'&codigo='+encodeURIComponent(codigo)+c+'&t='+Date.now(),{mode:'cors',signal:AbortSignal.timeout(20000)});
+    if(x.ok && x.d && x.d.ok) return x.d;
+    return {ok:false,error:(x.d&&x.d.error)||'NETWORK'};
+  }catch(e){ return {ok:false,error:'NETWORK'}; }
+}
+function _f7Confirmar(titulo, texto, boton){ // aviso simple Aceptar/Cancelar (sin escribir código)
+  return new Promise(resolve=>{
+    const ov=document.createElement('div'); ov.id='f7-ov';
+    ov.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:100000;display:flex;align-items:center;justify-content:center;padding:16px';
+    const box=document.createElement('div'); box.setAttribute('role','dialog'); box.setAttribute('aria-modal','true');
+    box.style.cssText='background:#fff;color:#1a1a1a;border-radius:10px;max-width:440px;width:100%;padding:18px;box-shadow:0 10px 40px rgba(0,0,0,.4);font-size:14px;line-height:1.5';
+    const h=document.createElement('div'); h.style.cssText='font-weight:700;font-size:16px;margin-bottom:8px'; h.textContent=titulo;
+    const p=document.createElement('div'); p.id='f7-texto'; p.textContent=texto;
+    const ac=document.createElement('div'); ac.style.cssText='display:flex;gap:8px;justify-content:flex-end;margin-top:14px';
+    const bC=document.createElement('button'); bC.type='button'; bC.id='f7-cancelar'; bC.textContent='Cancelar'; bC.style.cssText='padding:9px 14px;border:1px solid #bbb;background:#fff;border-radius:6px;font-size:14px;cursor:pointer';
+    const bK=document.createElement('button'); bK.type='button'; bK.id='f7-aceptar'; bK.textContent=boton||'Continuar'; bK.style.cssText='padding:9px 14px;border:0;background:#1B3A6B;color:#fff;border-radius:6px;font-size:14px;font-weight:600;cursor:pointer';
+    const fin=v=>{ document.removeEventListener('keydown',tecla,true); ov.remove(); resolve(v); };
+    const tecla=e=>{ if(e.key==='Escape'){ e.stopPropagation(); e.preventDefault(); fin(false); } };
+    bC.onclick=()=>fin(false); bK.onclick=()=>fin(true); document.addEventListener('keydown',tecla,true);
+    box.appendChild(h); box.appendChild(p); ac.appendChild(bC); ac.appendChild(bK); box.appendChild(ac); ov.appendChild(box); document.body.appendChild(ov);
+    try{ bK.focus(); }catch(e){}
+  });
+}
+// Antes de guardar un cambio de NOMBRE de departamento/espacio/persona: {seguir, cascada, deps}
+async function _f7Preparar(hoja, codigo, nombreAnterior, nombreNuevo){
+  if(!session || session.rol!=='admin') return {seguir:true,cascada:false,deps:null}; // sin permiso de cascada: el servidor responde DEPENDENCIAS si está en uso
+  const d=await _f7Dependencias(hoja,codigo);
+  if(!d.ok){ showToast('⚠ No se pudo revisar qué registros usan «'+nombreAnterior+'»: '+_textoErr(d,'Intenta de nuevo.'),'error'); return {seguir:false}; }
+  if(!(Number(d.total)>0)) return {seguir:true,cascada:false,deps:d};
+  const ok=await _f7Confirmar('Renombrar «'+nombreAnterior+'»','Se actualizarán '+_f7Resumen(d)+' para que usen «'+nombreNuevo+'». Los historiales no se modifican. ¿Continuar?','Renombrar y actualizar');
+  return ok ? {seguir:true,cascada:true,deps:d} : {seguir:false};
+}
+// Antes de eliminar (solo admin ve los conteos): devuelve true si está en uso y ya avisó
+async function _f7EnUso(hoja, codigo, nombre){
+  if(!session || session.rol!=='admin') return false;
+  const d=await _f7Dependencias(hoja,codigo);
+  if(d.ok && Number(d.total)>0){
+    await _f7Confirmar('No se puede eliminar «'+nombre+'»','Lo usan '+_f7Resumen(d)+'. Reasigna esos registros a otro valor y vuelve a intentar.','Entendido');
+    return true;
+  }
+  return false;
+}
+
 window.addEventListener('pagehide',_g7Vaciar);
 
 // Aviso suave: compra futura = compra programada
@@ -9366,6 +9564,26 @@ function _impMotivo(res){ return _textoErr(res,'sin respuesta del servidor'); } 
 // Guardado de formularios con confirmación real del servidor. Sin conexión usa la cola
 // de siempre (apiPost); con conexión espera la respuesta y, si el servidor rechaza el
 // registro, lanza un Error con su mensaje para que el formulario no diga "guardado".
+// F7: tras una cascada del servidor se vuelven a leer las hojas tocadas (traen _version nueva)
+async function _f7Recargar(deps, propia){
+  const c=deps||{}; const hojas=[]; if(propia) hojas.push(propia);
+  ['activos','mobiliario','licencias','personas','espacios','departamentos','usuarios'].forEach(h=>{ if(Number(c[h])>0 && !hojas.includes(h)) hojas.push(h); });
+  for(const h of hojas){
+    try{
+      if(h==='usuarios' && !(session&&session.rol==='admin')) continue;
+      const raw=await apiGet(h); if(!Array.isArray(raw)||raw._failed) continue;
+      if(h==='activos'){ activos=raw.map(r=>({...r,id:r.codigo,valor:parseFloat(r.valor)||0,vida:parseInt(r.vida)||3,historial:parseHist(r.historial)})); cntActivos=activos.length; }
+      else if(h==='mobiliario'){ mobiliario=raw.map(r=>({...r,cantidad:_cantMob(r.cantidad),valor:parseFloat(r.valor)||0,historial:parseHist(r.historial)})); }
+      else if(h==='licencias'){ licencias=raw.map(r=>({...r,costoAnual:parseFloat(r.costoAnual)||0,cantidadTotal:parseInt(r.cantidadTotal)||0,instalaciones:parseHist(r.instalaciones),historial:parseHist(r.historial)})); }
+      else if(h==='personas'){ personas=raw.map(r=>({...r})); }
+      else if(h==='espacios'){ espacios=raw.map(r=>({...r})); }
+      else if(h==='departamentos'){ departamentos=raw.map(r=>({...r})); }
+      else if(h==='usuarios'){ usuarios=raw.map(r=>({...r})); }
+      try{ _r3Anotar(h,raw); _reinyectarPendientes(h); }catch(e){}
+    }catch(e){}
+  }
+  if(Number(c.tickets)>0){ try{ await recargarTickets(); }catch(e){} }
+}
 async function _guardarConfirmado(sheet, action, obj, opts){
   if(obj){ delete obj._pendKey; delete obj._estadoGuardado; } // marcas de pantalla: no viajan al servidor
   // R3: un formulario de edición manda la versión de cuando se abrió (_r3Abrir), no la que haya ahora en la lista
@@ -10066,7 +10284,7 @@ async function ejecutarImportarMob(){
   audit('CREAR','Mobiliario','MASIVO',`Importación masiva: ${ok} elementos de mobiliario importados desde Excel`);
   try{
     const raw = await apiGet('mobiliario');
-    mobiliario = raw.map(r=>({...r,cantidad:parseInt(r.cantidad)||1,valor:parseFloat(r.valor)||0,historial:parseHist(r.historial)}));
+    mobiliario = raw.map(r=>({...r,cantidad:_cantMob(r.cantidad),valor:parseFloat(r.valor)||0,historial:parseHist(r.historial)}));
     _reinyectarPendientes('mobiliario');
   }catch(e){ /* la lista se refresca al recargar */ }
 
@@ -11049,7 +11267,7 @@ function renderMobiliario(){
   const regular = _mobUnidades(total,'regular');
   const deterio = _mobUnidades(total,'deteriorado');
   const baja    = _mobUnidades(total,'baja');
-  const valTotal = total.reduce((s,m)=>(s+(m.valor||0)*(m.cantidad||1)),0);
+  const valTotal = total.reduce((s,m)=>(s+(m.valor||0)*(_cantMob(m.cantidad))),0);
   kpi.innerHTML=`
     <div class="rep-kpi-card"><div class="rep-kpi-v">${_escHtml(uTotal)}</div><div class="rep-kpi-l">Total unidades · ${total.length} registro${total.length!==1?'s':''}</div></div>
     <div class="rep-kpi-card"><div class="rep-kpi-v" style="color:#1D9E75">${_escHtml(buenos)}</div><div class="rep-kpi-l">En buen estado</div></div>
@@ -11075,7 +11293,7 @@ function renderMobiliario(){
         <div style="font-size:10px;color:var(--text3)">${_escHtml((m.material||'')+' '+(m.color?'· '+m.color:''))}</div>
       </td>
       <td>${_escHtml(m.tipo||'—')}</td>
-      <td style="text-align:center;font-weight:700">${_escHtml(m.cantidad||1)}${(m.cantidad||1)>1?'<div style="font-size:9px;font-weight:600;color:var(--amber)" title="Un solo código para varias unidades">LOTE</div>':''}</td>
+      <td style="text-align:center;font-weight:700">${_escHtml(_cantMob(m.cantidad))}${(_cantMob(m.cantidad))>1?'<div style="font-size:9px;font-weight:600;color:var(--amber)" title="Un solo código para varias unidades">LOTE</div>':''}</td>
       <td>
         <div style="font-size:11px">${_escHtml(m.ubicacion||'—')}</div>
         <div style="font-size:10px;color:var(--text3)">${_escHtml(m.depto||'')}</div>
@@ -11086,7 +11304,7 @@ function renderMobiliario(){
       </td>
       <td style="font-size:11px">
         <div style="color:var(--text3)">Unit: $${_escHtml((m.valor||0).toLocaleString())}</div>
-        <div style="font-weight:700;color:#3B6D11">Total: $${_escHtml(((m.valor||0)*(m.cantidad||1)).toLocaleString())}</div>
+        <div style="font-weight:700;color:#3B6D11">Total: $${_escHtml(((m.valor||0)*(_cantMob(m.cantidad))).toLocaleString())}</div>
       </td>
       <td onclick="event.stopPropagation()">
         ${per.edit?`<button class="act-btn" onclick="openMob('${_jsArg(m.codigo)}')">✎</button>`:''}
@@ -11101,7 +11319,7 @@ function renderMobiliario(){
 // dashboard y el reporte usan esta misma función para no contradecirse.
 function _mobUnidades(lista, condicion){
   return (lista||[]).filter(m=>!condicion || m.condicion===condicion)
-                    .reduce((s,m)=>s+(parseInt(m.cantidad)||1),0);
+                    .reduce((s,m)=>s+(_cantMob(m.cantidad)),0);
 }
 
 // Recarga la hoja de mobiliario desde el servidor. Si la lectura falla se
@@ -11110,7 +11328,7 @@ async function _mobRecargar(conservarPend=true){
   try{
     const raw = await apiGet('mobiliario');
     if(Array.isArray(raw) && !raw._failed){
-      mobiliario = raw.map(r=>({...r,cantidad:parseInt(r.cantidad)||1,valor:parseFloat(r.valor)||0,historial:parseHist(r.historial)}));
+      mobiliario = raw.map(r=>({...r,cantidad:_cantMob(r.cantidad),valor:parseFloat(r.valor)||0,historial:parseHist(r.historial)}));
       _r3Anotar('mobiliario',raw);
       if(conservarPend) _reinyectarPendientes('mobiliario');
       return true;
@@ -11128,7 +11346,7 @@ function openMob(codigo){
   const m = isEdit ? mobiliario.find(x=>x.codigo===codigo) : {};
   document.getElementById('mob-nombre').value    = m.nombre||'';
   document.getElementById('mob-tipo').value      = m.tipo||'';
-  document.getElementById('mob-cantidad').value  = m.cantidad||1;
+  document.getElementById('mob-cantidad').value  = isEdit ? _cantMob(m.cantidad) : 1;
   document.getElementById('mob-condicion').value = m.condicion||'bueno';
   // Selects poblados por buildDataLists() — asignar valor después de poblar
   setTimeout(()=>{
@@ -11147,6 +11365,8 @@ function openMob(codigo){
   document.getElementById('mob-modo').value      = 'individual';
   document.getElementById('mob-motivo-wrap').style.display = isEdit ? 'block' : 'none';
   document.getElementById('mod-mob')._editCodigo = isEdit ? codigo : null;
+  { const _ci=document.getElementById('mob-cantidad'); _ci.readOnly=isEdit; // F4: la cantidad se cambia con movimientos
+    const _mw=document.getElementById('mob-mov-wrap'); if(_mw) _mw.style.display=(isEdit && session && ['admin','tecnico','inventario'].includes(session.rol))?'block':'none'; }
   _mobActualizarModo();
   document.getElementById('mod-mob').classList.add('open');
 }
@@ -11159,7 +11379,7 @@ function _mobActualizarModo(){
   const n = parseInt(document.getElementById('mob-cantidad').value)||1;
   document.getElementById('mob-modo-wrap').style.display = (!editCodigo && n>1) ? 'block' : 'none';
   const m = editCodigo ? mobiliario.find(x=>x.codigo===editCodigo) : null;
-  const esLote = !!m && (parseInt(m.cantidad)||1) > 1;
+  const esLote = !!m && (_cantMob(m.cantidad)) > 1;
   const wrap = document.getElementById('mob-lote-wrap');
   wrap.style.display = esLote ? 'block' : 'none';
   if(esLote){
@@ -11179,8 +11399,11 @@ async function guardarMobiliario(){
   const condicion = document.getElementById('mob-condicion').value;
   if(!nombre){ showToast('El nombre/descripción es obligatorio',''); return; }
   if(!tipo)  { showToast('El tipo es obligatorio',''); return; }
-  const cantidad = parseInt(document.getElementById('mob-cantidad').value)||1;
-  if(cantidad < 1 || cantidad > 500){ showToast('La cantidad debe estar entre 1 y 500',''); return; }
+  // F4 (servidor v15): al editar, la cantidad es la guardada (solo cambia con «Registrar movimiento»); el alta pide 1 a 500
+  const _edCodQ = document.getElementById('mod-mob')._editCodigo;
+  const _prevQ  = _edCodQ ? mobiliario.find(x=>x.codigo===_edCodQ) : null;
+  const cantidad = _prevQ ? _cantMob(_prevQ.cantidad) : (parseInt(document.getElementById('mob-cantidad').value)||1);
+  if(!_prevQ && (cantidad < 1 || cantidad > 500)){ showToast('La cantidad debe estar entre 1 y 500',''); return; }
 
   const editCodigo = document.getElementById('mod-mob')._editCodigo;
   const isEdit     = !!editCodigo;
@@ -11203,7 +11426,7 @@ async function guardarMobiliario(){
     if(!prev){ showToast('No se encontró el elemento a editar.','error'); return; }
     motivo = document.getElementById('mob-motivo').value.trim();
     if(!motivo){ showToast('El motivo del cambio es obligatorio',''); document.getElementById('mob-motivo').focus(); return; }
-    if((parseInt(prev.cantidad)||1) === 1 && cantidad > 1){
+    if((_cantMob(prev.cantidad)) === 1 && cantidad > 1){
       showToast('Un registro individual no puede pasar a varias unidades. Para agregar piezas, cree registros nuevos.','error'); return;
     }
   }
@@ -11319,7 +11542,7 @@ async function dividirLoteMobiliario(codigo){
   if(!(PERMS[session.rol]||{}).edit){ showToast('Tu rol no tiene permiso para editar mobiliario.','error'); return; }
   const m = mobiliario.find(x=>x.codigo===codigo);
   if(!m){ showToast('No se encontró el elemento.','error'); return; }
-  const n = parseInt(m.cantidad)||1;
+  const n = _cantMob(m.cantidad);
   if(n < 2){ showToast('Este registro ya es una sola unidad.',''); return; }
   if(window._guardandoMob){ showToast('Ya se está guardando, espera un momento...',''); return; }
   if(!confirm(`El lote ${codigo} agrupa ${n} unidades.\n\nSe dividirá en ${n} registros individuales: ${codigo} quedará como la unidad 1 y se crearán ${n-1} registros nuevos con su propio código.\n\nDespués deberá imprimir las etiquetas nuevas (la etiqueta actual solo identificará a la unidad 1).\n\n¿Continuar?`)) return;
@@ -11351,12 +11574,31 @@ async function dividirLoteMobiliario(codigo){
       showToast('⚠ No se pudo dividir el lote (se confirmaron '+creados+' de '+(n-1)+' registros). El lote '+codigo+' quedó como estaba.','error');
       return;
     }
+    // F4 (servidor v15): el lote baja a 1 unidad con un movimiento «salida» de n-1 (ya no se puede con update de cantidad)
+    const _anular = async()=>{
+      for(const c of nuevos){
+        const r = mobiliario.find(x=>x.codigo===c); if(!r) continue;
+        const h = [...parseHist(r.historial), {tipo:'Eliminación lógica', desc:'Anulado: la división del lote '+codigo+' no se completó', fecha:ts(), usuario:session.nombre, color:'red'}];
+        await apiPostAsync('mobiliario','update',{...r, estado:'eliminado', historial:h},60000);
+      }
+    };
+    let _lista = [codigo, ...nuevos].join(', ');
+    if(_lista.length > 220) _lista = [codigo, ...nuevos].slice(0,12).join(', ')+' … ('+(nuevos.length+1)+' registros)';
+    const resMov = await apiPostAsync('mobiliario','movimiento_mob',{codigo, tipo:'salida', cantidad:n-1, motivo:'Dividido en registros individuales: '+_lista},60000);
+    if(!resMov || resMov.ok===false){
+      await _anular(); await _mobRecargar(); renderMobiliario();
+      showToast('⚠ No se pudo dividir el lote: '+_textoErr(resMov,'sin respuesta')+' Se anularon los registros nuevos; el lote '+codigo+' quedó como estaba.','error');
+      return;
+    }
+    await _mobRecargar();
     const orig = mobiliario.find(x=>x.codigo===codigo) || m;
     const historial = [...parseHist(orig.historial), {tipo:'División de lote',
       desc:`El lote de ${n} unidades se dividió en ${n} registros individuales por ${session.nombre}. Este código es ahora la unidad 1; las demás son: ${nuevos.join(', ')}.`,
       fecha:ts(), usuario:session.nombre, color:'blue'}];
     const res2 = await apiPostAsync('mobiliario','update',{...orig, cantidad:1, historial},60000);
     if(!res2 || res2.ok===false){
+      // la salida ya se registró: se devuelve con una entrada para que el lote conserve sus unidades
+      await apiPostAsync('mobiliario','movimiento_mob',{codigo, tipo:'entrada', cantidad:n-1, motivo:'Se revierte la división del lote '+codigo+' (no se completó)'},60000);
       for(const c of nuevos){
         const r = mobiliario.find(x=>x.codigo===c); if(!r) continue;
         const h = [...parseHist(r.historial), {tipo:'Eliminación lógica', desc:'Anulado: la división del lote '+codigo+' no se completó', fecha:ts(), usuario:session.nombre, color:'red'}];
@@ -11652,7 +11894,7 @@ function exportarMobiliarioCSV(){
   const rows = mobiliario.filter(m=>m.estado!=='eliminado').map(m=>[
     m.codigo,m.nombre,m.tipo,m.cantidad,m.condicion,
     m.ubicacion,m.depto,m.material,m.color,
-    m.valor,(m.valor||0)*(m.cantidad||1),m.fecha,m.obs
+    m.valor,(m.valor||0)*(_cantMob(m.cantidad)),m.fecha,m.obs
   ]);
   const csv=[headers,...rows].map(r=>r.map(_csvCelda).join(',')).join('\n');
   const blob=new Blob(['\uFEFF'+csv],{type:'text/csv;charset=utf-8;'});
@@ -12090,11 +12332,14 @@ async function guardarPersona(){
     estado:           document.getElementById('per-estado').value,
     fechaCreacion:    isEdit ? (personas.find(p=>p.codigo===editCod)?.fechaCreacion||ts()) : ts()
   };
+  let _f7=null; // F7: renombrar una persona en uso pide confirmar la cascada (solo admin)
+  if(isEdit){ const _pa=(personas.find(p=>p.codigo===editCod)||{}).nombre; if(_pa && _pa!==nombre){ _f7=await _f7Preparar('personas',editCod,_pa,nombre); if(!_f7.seguir) return; if(_f7.cascada) obj.cascada=true; } }
   const btn = document.querySelector('#mod-persona .btn-p');
   btn.disabled=true; btn.textContent='Guardando...';
   try{
     await _guardarConfirmado('personas', isEdit?'update':'insert', obj);
     _g6Borrar('persona'); // R4b (G6)
+    if(obj.cascada){ delete obj.cascada; await _f7Recargar(_f7.deps,'personas'); audit('EDITAR','Personas',editCod,`Renombrada (cascada del servidor): ${_f7Resumen(_f7.deps)}`); }
     if(isEdit){
       const idx = personas.findIndex(p=>p.codigo===editCod);
       if(idx>=0) personas[idx]={...obj};
@@ -12130,6 +12375,7 @@ async function guardarPersona(){
 async function eliminarPersona(codigo){
   const p = personas.find(x=>x.codigo===codigo);
   if(!p) return;
+  if(await _f7EnUso('personas',codigo,p.nombre||codigo)) return;
   await _g7Eliminar({reg:p,hoja:'personas',titulo:'Eliminar persona',
     texto:'«'+(p.nombre||p.codigo)+'». Los equipos que tenga asignados quedarán sin asignado. Podrás deshacerlo durante 10 segundos.',
     render:()=>renderPersonas(),
@@ -12276,12 +12522,15 @@ async function guardarEspacio(){
     estado:             document.getElementById('esp-estado').value,
     fechaCreacion:      isEdit ? (espacios.find(e=>e.codigo===editCod)?.fechaCreacion||ts()) : ts()
   };
+  let _f7=null; // F7: renombrar un espacio en uso pide confirmar la cascada (solo admin)
+  if(isEdit){ const _ea=(espacios.find(e=>e.codigo===editCod)||{}).nombre; if(_ea && _ea!==nombre){ _f7=await _f7Preparar('espacios',editCod,_ea,nombre); if(!_f7.seguir) return; if(_f7.cascada) obj.cascada=true; } }
   const btn = document.querySelector('#mod-espacio .btn-p');
   btn.disabled=true; btn.textContent='Guardando...';
   try{
     const _antesEsp = new Set(espacios.map(e=>e.codigo));
     await _guardarConfirmado('espacios', isEdit?'update':'insert', obj);
     _g6Borrar('espacio'); // R4b (G6)
+    if(obj.cascada){ delete obj.cascada; await _f7Recargar(_f7.deps,'espacios'); audit('EDITAR','Espacios',editCod,`Renombrado (cascada del servidor): ${_f7Resumen(_f7.deps)}`); }
     if(isEdit){
       const idx = espacios.findIndex(e=>e.codigo===editCod);
       const nombreAnterior = (idx>=0 && espacios[idx].nombre && espacios[idx].nombre!==nombre) ? espacios[idx].nombre : null;
@@ -12324,6 +12573,7 @@ async function eliminarEspacio(codigo){
   const equiposEnEspacio = activos.filter(a=>a.ubicacion===e0.nombre && a.estado!=='eliminado').length
                          + mobiliario.filter(m=>m.ubicacion===e0.nombre && m.estado!=='eliminado').length;
   const persResponsable  = Array.isArray(personas) ? personas.filter(p=>p.espacioResponsable===e0.nombre && p.estado!=='inactivo').length : 0;
+  if(await _f7EnUso('espacios',codigo,e0.nombre||codigo)) return;
   const msg = [];
   if(equiposEnEspacio > 0) msg.push(`${equiposEnEspacio} equipo(s) o mueble(s) tienen este espacio como ubicación`);
   if(persResponsable  > 0) msg.push(`${persResponsable} persona(s) son responsables de este espacio`);
@@ -12409,6 +12659,8 @@ async function guardarDepartamento(){
     estado:      document.getElementById('dep-estado').value,
     fechaCreacion: isEdit ? (departamentos.find(d=>d.codigo===editCod)?.fechaCreacion||ts()) : ts()
   };
+  let _f7=null; // F7: renombrar un departamento en uso pide confirmar la cascada (solo admin)
+  if(nombreAnterior){ _f7=await _f7Preparar('departamentos',editCod,nombreAnterior,nombre); if(!_f7.seguir) return; if(_f7.cascada) obj.cascada=true; }
   const btn = document.querySelector('#mod-departamento .btn-p');
   btn.disabled=true; btn.textContent='Guardando...';
   try{
@@ -12416,6 +12668,7 @@ async function guardarDepartamento(){
     await _guardarConfirmado('departamentos', isEdit?'update':'insert', obj);
     _g6Borrar('depto'); // R4b (G6)
     if(isEdit){
+      delete obj.cascada;
       const idx = departamentos.findIndex(d=>d.codigo===editCod);
       if(idx>=0) departamentos[idx]={...obj};
     } else {
@@ -12427,38 +12680,11 @@ async function guardarDepartamento(){
     } else {
       audit('CREAR','Departamentos',_codigoNuevo(_antesDep,departamentos,nombre)||'NUEVO',`Creado por ${session.nombre}: ${nombre}`);
     }
-    // ── PROPAGACIÓN EN CASCADA si hubo renombrado ──────────────
-    if(nombreAnterior){
-      let cascadeCount = 0;
-      const promises = [];
-      // Activos
-      activos.filter(a=>a.depto===nombreAnterior).forEach(a=>{
-        a.depto=nombre; promises.push(['activos',a,['depto']]); cascadeCount++;
-      });
-      // Personas
-      if(Array.isArray(personas)) personas.filter(p=>p.depto===nombreAnterior).forEach(p=>{
-        p.depto=nombre; promises.push(['personas',p,['depto']]); cascadeCount++;
-      });
-      // Usuarios
-      usuarios.filter(u=>u.depto===nombreAnterior).forEach(u=>{
-        u.depto=nombre; promises.push(['usuarios',u,['depto']]); cascadeCount++;
-      });
-      // Mobiliario
-      if(Array.isArray(mobiliario)) mobiliario.filter(m=>m.depto===nombreAnterior).forEach(m=>{
-        m.depto=nombre; promises.push(['mobiliario',m,['depto']]); cascadeCount++;
-      });
-      // Espacios: el portal público filtra las ubicaciones por el nombre del
-      // departamento; sin esto, tras renombrarlo el portal dejaba de mostrarlas.
-      if(Array.isArray(espacios)) espacios.filter(e=>e.depto===nombreAnterior).forEach(e=>{
-        e.depto=nombre; promises.push(['espacios',e,['depto']]); cascadeCount++;
-      });
-      if(promises.length>0){
-        await _r3UpdateLote(promises);
-        showToast(`✅ Departamento renombrado. ${cascadeCount} registro(s) actualizados en cascada.`,'success');
-        audit('EDITAR','Departamentos',obj.codigo,`Cascada: ${cascadeCount} registros actualizados de "${nombreAnterior}" a "${nombre}"`);
-      } else {
-        showToast('✅ Departamento actualizado','success');
-      }
+    // F7: la cascada la hace el servidor (v15) bajo candado; aquí solo se vuelven a leer las hojas tocadas
+    if(obj.cascada){
+      await _f7Recargar(_f7.deps,'departamentos');
+      showToast('✅ Departamento renombrado. Se actualizaron '+_f7Resumen(_f7.deps)+'.','success');
+      audit('EDITAR','Departamentos',obj.codigo,`Cascada (servidor): ${_f7Resumen(_f7.deps)} de "${nombreAnterior}" a "${nombre}"`);
     } else {
       showToast(isEdit?'✅ Departamento actualizado':'✅ Departamento creado','success');
     }
@@ -12484,6 +12710,7 @@ async function eliminarDepartamento(codigo){
     showToast(`No se puede eliminar: lo usan ${usos.join(', ')}`,'');
     return;
   }
+  if(await _f7EnUso('departamentos',codigo,d.nombre||codigo)) return;
   await _g7Eliminar({reg:d,hoja:'departamentos',titulo:'Eliminar departamento',
     texto:'«'+(d.nombre||d.codigo)+'». Podrás deshacerlo durante 10 segundos.',
     render:()=>{ renderDepartamentos(); buildDataLists(); },
@@ -12511,12 +12738,12 @@ function repMobiliarioInventario(el, tsStr){
   repDatosActuales = list;
 
   // KPIs del subconjunto filtrado
-  const valTotal     = list.reduce((s,m)=>(s+(m.valor||0)*(m.cantidad||1)),0);
+  const valTotal     = list.reduce((s,m)=>(s+(m.valor||0)*(_cantMob(m.cantidad))),0);
   const buenos       = _mobUnidades(list,'bueno');
   const regulares    = _mobUnidades(list,'regular');
   const deteriorados = _mobUnidades(list,'deteriorado');
   const baja         = _mobUnidades(list,'baja');
-  const cantTotal    = list.reduce((s,m)=>s+(m.cantidad||1),0);
+  const cantTotal    = list.reduce((s,m)=>s+(_cantMob(m.cantidad)),0);
 
   // Etiqueta de filtros activos
   const filtrosActivos = [
@@ -12560,12 +12787,12 @@ function repMobiliarioInventario(el, tsStr){
           <td class="code-cell">${_escHtml(m.codigo||'—')}</td>
           <td style="font-weight:600">${_escHtml(m.nombre||'')}</td>
           <td>${_escHtml(m.tipo||'—')}</td>
-          <td style="text-align:center;font-weight:700">${_escHtml(m.cantidad||1)}</td>
+          <td style="text-align:center;font-weight:700">${_escHtml(_cantMob(m.cantidad))}</td>
           <td><span class="badge" style="background:${m.condicion==='bueno'?'#1D9E7522':m.condicion==='deteriorado'?'#D85A3022':'#BA751722'};color:${m.condicion==='bueno'?'#1D9E75':m.condicion==='deteriorado'?'#D85A30':'#BA7517'}">${_escHtml(m.condicion||'—')}</span></td>
           <td style="font-size:11px">${_escHtml(m.ubicacion||'—')}</td>
           <td style="font-size:11px">${_escHtml(m.depto||'—')}</td>
           <td style="font-size:11px">$${_escHtml((m.valor||0).toLocaleString())}</td>
-          <td style="font-weight:700;color:#3B6D11">$${_escHtml(((m.valor||0)*(m.cantidad||1)).toLocaleString())}</td>
+          <td style="font-weight:700;color:#3B6D11">$${_escHtml(((m.valor||0)*(_cantMob(m.cantidad))).toLocaleString())}</td>
         </tr>`).join('')}</tbody>
       </table></div>
     </div>`;
