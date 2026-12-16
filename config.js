@@ -9,5 +9,5 @@
 // ═══════════════════════════════════════════════════════════════════════════
 window.SAGAE_CONFIG = {
   API: "https://script.google.com/macros/s/AKfycbxSA74xU_zCdMuS6GFwbwWcYwW0JxyzlPgb08TWaJPyu8AxthZVzuY9tYbwK6oXxFPU/exec",
-  API_TOKEN: "SAGAE-7F2A9C41E8B6D053A1C4F9082EB37A65"
+  API_TOKEN: ""
 };

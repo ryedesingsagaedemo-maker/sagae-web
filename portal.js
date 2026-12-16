@@ -47,7 +47,7 @@ function checkReportLimit(){
   _reportLimiter.count++;_saveLimit();return null;
 }
 const API=(window.SAGAE_CONFIG&&window.SAGAE_CONFIG.API)||"https://script.google.com/macros/s/AKfycbxSA74xU_zCdMuS6GFwbwWcYwW0JxyzlPgb08TWaJPyu8AxthZVzuY9tYbwK6oXxFPU/exec"
-const API_TOKEN=(window.SAGAE_CONFIG&&window.SAGAE_CONFIG.API_TOKEN)||"SAGAE-7F2A9C41E8B6D053A1C4F9082EB37A65";
+const API_TOKEN=(window.SAGAE_CONFIG&&window.SAGAE_CONFIG.API_TOKEN)||"";
 // ── reCAPTCHA v3 (anti-bot del portal público) ──────────────────────────
 // Dejar vacío = desactivado (el portal funciona igual que antes). Para activarlo, pegar aquí la
 // CLAVE DE SITIO (pública) de https://www.google.com/recaptcha/admin y guardar la CLAVE SECRETA
