@@ -2076,6 +2076,8 @@ function _g6Ids(f){
   if(cfg){ Object.keys(cfg.campos).forEach(c=>s.add(cfg.campos[c])); (cfg.extras||[]).forEach(i=>s.add(i)); }
   return (_g6Ids_[f]=s);
 }
+function _g6Diferir(f){ try{ clearTimeout(_g6Tm[f]); _g6Tm[f]=0; }catch(e){} return _g6Cod[f]; } // R4b (G6): al encolar solo se detiene el autoguardado; el borrador se borra cuando el servidor confirma (_g6Confirmado)
+function _g6Confirmado(w){ try{ if(w && w.fvClave) _g6Quitar(w.fvClave,w.g6c); }catch(e){} }
 function _g6Borrar(f){ // al guardar: borra el borrador del formulario que estaba abierto
   try{ clearTimeout(_g6Tm[f]); _g6Tm[f]=0; }catch(e){}
   _g6Quitar(f,_g6Cod[f]);
@@ -2352,19 +2354,46 @@ function abrirMovimientoMob(codigo){
   ov.appendChild(box); document.body.appendChild(ov); calc();
   try{ cant.focus(); }catch(e){}
 }
-// Guardado optimista: el saldo cambia al instante; si el servidor rechaza, vuelve al saldo anterior
+async function _movRecargarMob(){ // vuelve a leer el mobiliario del servidor (saldos reales)
+  try{ const raw=await apiGetTimeout('mobiliario'); if(Array.isArray(raw)&&!raw._failed){ mobiliario=raw.map(r=>({...r,cantidad:_cantMob(r.cantidad),valor:parseFloat(r.valor)||0,historial:parseHist(r.historial)})); return true; } }catch(e){}
+  return false;
+}
+// Un movimiento se manda con UN _opId creado antes de enviar: el servidor es idempotente por _opId, así que repetir la misma petición nunca duplica el movimiento
+const _movIncierto=r=>!r||(r.ok===false&&(r.error==='TIMEOUT'||r.error==='NETWORK'||r.error==='NETWORK_ERROR'));
+async function _movPost(op, opId){ // → {res, incierto}. Ante TIMEOUT/NETWORK repite UNA vez con el MISMO _opId
+  let res=null;
+  for(let i=0;i<2;i++){
+    try{ res=await apiPostAsync('mobiliario','movimiento_mob',{...op,_opId:opId},60000); }
+    catch(e){ res={ok:false,error:'NETWORK'}; }
+    if(!_movIncierto(res)) return {res,incierto:false};
+  }
+  return {res,incierto:true};
+}
+// ¿Ya está en el libro un movimiento de ese tipo y con ese motivo exacto? true / false / null (no se pudo leer)
+async function _movBuscar(codigo, tipo, motivo){
+  const r=await apiGetMovimientos(codigo);
+  if(!r.ok) return null;
+  return r.movimientos.some(x=>x.tipo===tipo && String(x.motivo||'')===motivo);
+}
+// Guardado optimista: el saldo cambia al instante. Solo vuelve atrás con un rechazo EXPLÍCITO del servidor; si no hay confirmación (tiempo agotado / sin red) se muestra el saldo real del servidor
 async function _movEnviar(m, op, saldoNuevo, saldoAntes){
+  const codigo=m.codigo;
   m.cantidad=saldoNuevo; m._estadoGuardado='mov';
-  _movRefrescar(m.codigo);
-  let res;
-  try{ res=await apiPostAsync('mobiliario','movimiento_mob',{...op,_opId:_generarOpId()},60000); }
-  catch(e){ res={ok:false,error:'NETWORK'}; }
+  _movRefrescar(codigo);
+  const env=await _movPost(op,_generarOpId());
+  const res=env.res;
   delete m._estadoGuardado;
+  if(env.incierto){
+    const leido=await _movRecargarMob();
+    _movRefrescar(codigo);
+    showToast('⚠ No se pudo confirmar el movimiento en '+codigo+'; '+(leido?'se muestra el saldo del servidor. Revisa Movimientos antes de repetirlo.':'no se pudo leer el saldo del servidor. Recarga la pantalla y revisa Movimientos antes de repetirlo.'),'error');
+    return;
+  }
   if(!res || res.ok===false){
     const disp=(res && res.disponible!==undefined && isFinite(Number(res.disponible)))?Number(res.disponible):null;
     m.cantidad = disp!==null ? disp : saldoAntes;
     _movRefrescar(m.codigo);
-    showToast('⚠ No se registró el movimiento en '+m.codigo+': '+_textoErr(res,'sin respuesta')+(res&&res.error==='TIMEOUT'?'':' El saldo volvió a '+m.cantidad+'.'),'error');
+    showToast('⚠ No se registró el movimiento en '+m.codigo+': '+_textoErr(res,'sin respuesta')+' El saldo volvió a '+m.cantidad+'.','error');
     return;
   }
   m.cantidad=_cantMob(res.saldo!==undefined?res.saldo:saldoNuevo);
@@ -3909,8 +3938,8 @@ async function saveTicket(){
     const payload=_payloadMob(t,{_fotosQuitar:_mtFotosQuitar.slice(), _opId:_generarOpId(), _version:_verAb});
     _mtFotosQuitar=[];
     t._guardando=true; delete t._errGuardado;
-    _g6Borrar('mticket'); // R4b (G6)
-    _borradoresMob.set('tkt:'+t.codigo,{tipo:'edit',codigo:t.codigo,payload,prev,base:_baseAb,estadoAntes,motivo,solicitudPiezas,fvClave:'mticket',bor:_borMT});
+    const _g6c=_g6Diferir('mticket'); // R4b (G6)
+    _borradoresMob.set('tkt:'+t.codigo,{g6c:_g6c,tipo:'edit',codigo:t.codigo,payload,prev,base:_baseAb,estadoAntes,motivo,solicitudPiezas,fvClave:'mticket',bor:_borMT});
     closeModal();
     renderTickets(); renderDashboard();
     _enviarTicketMob(t.codigo);
@@ -3931,8 +3960,8 @@ async function saveTicket(){
   const payload=_payloadMob(t,{_opId:_generarOpId()});
   t._guardando=true; t._temporal=true;
   tickets.push(t);
-  _g6Borrar('mticket'); // R4b (G6)
-  _borradoresMob.set('tkt:'+code,{tipo:'insert',codigo:code,payload,solicitudPiezas,recepM,aId,titulo,respSelected,codigosAntes,fvClave:'mticket',bor:_borMT});
+  const _g6c=_g6Diferir('mticket'); // R4b (G6)
+  _borradoresMob.set('tkt:'+code,{g6c:_g6c,tipo:'insert',codigo:code,payload,solicitudPiezas,recepM,aId,titulo,respSelected,codigosAntes,fvClave:'mticket',bor:_borMT});
   closeModal();
   renderTickets(); renderDashboard();
   _enviarTicketMob(code);
@@ -3988,7 +4017,7 @@ async function _enviarTicketMob(codigo){
       if(res && res.ok===false && res.error==='CONFLICTO'){ _marcarConflictoMob(t,res,'tkt'); return; }
       if(!res || res.ok===false){ _marcarErrorGuardadoMob(t,res,'el ticket '+codigo); return; }
       _r3AplicarVersion(t,res);
-      delete t._guardando; delete t._errGuardado; _borradoresMob.delete('tkt:'+codigo);
+      delete t._guardando; delete t._errGuardado; _g6Confirmado(w); _borradoresMob.delete('tkt:'+codigo);
       if(w.solicitudPiezas) await _propagarSolicitudPiezasAlActivo(t.activoId, w.solicitudPiezas);
       // Si el ticket de mantenimiento se cerró, el equipo vuelve a estar disponible.
       const dev = await _devolverEquipoAlCerrarTicket(t, w.estadoAntes);
@@ -4019,7 +4048,7 @@ async function _enviarTicketMob(codigo){
     }
     if(!resM || resM.ok===false){ _marcarErrorGuardadoMob(t,resM,'el ticket nuevo'); return; }
     const codigoRealM = (resM && resM.codigo) ? resM.codigo : codigo;
-    _borradoresMob.delete('tkt:'+codigo);
+    _g6Confirmado(w); _borradoresMob.delete('tkt:'+codigo);
     // si el sondeo ya trajo el ticket con su código real, se quita la copia duplicada
     tickets = tickets.filter(x=>x===t || x.codigo!==codigoRealM);
     t.codigo = codigoRealM; t.id = codigoRealM;
@@ -4348,7 +4377,7 @@ async function _enviarActivoMob(codigo){
     if(res && res.ok===false && res.error==='CONFLICTO'){ _marcarConflictoMob(a,res,'act'); return; }
     if(!res || res.ok===false){ _marcarErrorGuardadoMob(a,res,'el activo'); return; }
     if(w.tipo!=='insert') _r3AplicarVersion(a,res);
-    _borradoresMob.delete('act:'+codigo);
+    _g6Confirmado(w); _borradoresMob.delete('act:'+codigo);
     delete a._guardando; delete a._errGuardado; delete a._temporal;
     const codReal = (w.tipo==='insert' && res.codigo) ? res.codigo : codigo;
     a.codigo=codReal; a.id=codReal;
@@ -5052,15 +5081,15 @@ async function guardarNuevoActivoMobile(){
       Object.assign(existente, payload);
       existente._guardando = true; delete existente._errGuardado;
       claveLocal = editCodigo;
-      _g6Borrar('mactivo'); // R4b (G6)
-      _borradoresMob.set('act:'+claveLocal,{tipo:'edit',codigo:claveLocal,payload:envio,prev,base:_baseAbA,fvClave:'mactivo',bor:_borMA,
+      const _g6c=_g6Diferir('mactivo'); // R4b (G6)
+      _borradoresMob.set('act:'+claveLocal,{g6c:_g6c,tipo:'edit',codigo:claveLocal,payload:envio,prev,base:_baseAbA,fvClave:'mactivo',bor:_borMA,
         aud:{accion:'EDITAR',tipo:'Activo',detalle:`Editado desde app móvil${eventosEdicion[0]?.tipo==='Reasignación'?' (reasignación de responsable)':''}`},
         okMsg:'✅ Activo actualizado correctamente'});
     }else{
       claveLocal = 'tmp-'+_generarOpId();
       activos.push({...payload, codigo:claveLocal, id:claveLocal, vida:3, _guardando:true, _temporal:true});
-      _g6Borrar('mactivo'); // R4b (G6)
-      _borradoresMob.set('act:'+claveLocal,{tipo:'insert',codigo:claveLocal,payload:envio,codigosAntes:_antesCods,fvClave:'mactivo',bor:_borMA,
+      const _g6c=_g6Diferir('mactivo'); // R4b (G6)
+      _borradoresMob.set('act:'+claveLocal,{g6c:_g6c,tipo:'insert',codigo:claveLocal,payload:envio,codigosAntes:_antesCods,fvClave:'mactivo',bor:_borMA,
         aud:{accion:'CREAR',tipo:'Activo',detalle:`Registrado desde app móvil: ${nombre}`},
         okMsg:'✅ Activo registrado correctamente'});
     }

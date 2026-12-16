@@ -9422,19 +9422,42 @@ function abrirMovimientoMob(codigo){
   ov.appendChild(box); document.body.appendChild(ov); calc();
   try{ cant.focus(); }catch(e){}
 }
-// Guardado optimista: el saldo cambia al instante; si el servidor rechaza, vuelve al saldo anterior
+// Un movimiento se manda con UN _opId creado antes de enviar: el servidor es idempotente por _opId, así que repetir la misma petición nunca duplica el movimiento
+const _movIncierto=r=>!r||(r.ok===false&&(r.error==='TIMEOUT'||r.error==='NETWORK'||r.error==='NETWORK_ERROR'));
+async function _movPost(op, opId){ // → {res, incierto}. Ante TIMEOUT/NETWORK repite UNA vez con el MISMO _opId
+  let res=null;
+  for(let i=0;i<2;i++){
+    try{ res=await apiPostAsync('mobiliario','movimiento_mob',{...op,_opId:opId},60000); }
+    catch(e){ res={ok:false,error:'NETWORK'}; }
+    if(!_movIncierto(res)) return {res,incierto:false};
+  }
+  return {res,incierto:true};
+}
+// ¿Ya está en el libro un movimiento de ese tipo y con ese motivo exacto? true / false / null (no se pudo leer)
+async function _movBuscar(codigo, tipo, motivo){
+  const r=await apiGetMovimientos(codigo);
+  if(!r.ok) return null;
+  return r.movimientos.some(x=>x.tipo===tipo && String(x.motivo||'')===motivo);
+}
+// Guardado optimista: el saldo cambia al instante. Solo vuelve atrás con un rechazo EXPLÍCITO del servidor; si no hay confirmación (tiempo agotado / sin red) se muestra el saldo real del servidor
 async function _movEnviar(m, op, saldoNuevo, saldoAntes){
+  const codigo=m.codigo;
   m.cantidad=saldoNuevo; m._estadoGuardado='mov';
-  _movRefrescar(m.codigo);
-  let res;
-  try{ res=await apiPostAsync('mobiliario','movimiento_mob',{...op,_opId:_generarOpId()},60000); }
-  catch(e){ res={ok:false,error:'NETWORK'}; }
+  _movRefrescar(codigo);
+  const env=await _movPost(op,_generarOpId());
+  const res=env.res;
   delete m._estadoGuardado;
+  if(env.incierto){
+    const leido=await _mobRecargar();
+    _movRefrescar(codigo);
+    showToast('⚠ No se pudo confirmar el movimiento en '+codigo+'; '+(leido?'se muestra el saldo del servidor. Revisa Movimientos antes de repetirlo.':'no se pudo leer el saldo del servidor. Recarga la pantalla y revisa Movimientos antes de repetirlo.'),'error');
+    return;
+  }
   if(!res || res.ok===false){
     const disp=(res && res.disponible!==undefined && isFinite(Number(res.disponible)))?Number(res.disponible):null;
     m.cantidad = disp!==null ? disp : saldoAntes;
     _movRefrescar(m.codigo);
-    showToast('⚠ No se registró el movimiento en '+m.codigo+': '+_textoErr(res,'sin respuesta')+(res&&res.error==='TIMEOUT'?'':' El saldo volvió a '+m.cantidad+'.'),'error');
+    showToast('⚠ No se registró el movimiento en '+m.codigo+': '+_textoErr(res,'sin respuesta')+' El saldo volvió a '+m.cantidad+'.','error');
     return;
   }
   m.cantidad=_cantMob(res.saldo!==undefined?res.saldo:saldoNuevo);
@@ -9486,8 +9509,22 @@ async function _f7Preparar(hoja, codigo, nombreAnterior, nombreNuevo){
   return ok ? {seguir:true,cascada:true,deps:d} : {seguir:false};
 }
 // Antes de eliminar (solo admin ve los conteos): devuelve true si está en uso y ya avisó
+// Conteo con los datos que ya están en pantalla (para quien no es administrador y no puede pedir «dependencias»)
+function _f7ConteoLocal(hoja, nombre){
+  const k=s=>String(s==null?'':s).trim().toLowerCase().replace(/\s+/g,' '), n=k(nombre), c={activos:0,mobiliario:0,personas:0,espacios:0,departamentos:0,usuarios:0,tickets:0,licencias:0};
+  if(!n) return c;
+  const viv=(l,campo,dest)=>{ (Array.isArray(l)?l:[]).forEach(r=>{ if(r && r.estado!=='eliminado' && k(r[campo])===n) c[dest]++; }); };
+  if(hoja==='departamentos'){ viv(activos,'depto','activos'); viv(mobiliario,'depto','mobiliario'); viv(personas,'depto','personas'); viv(espacios,'depto','espacios'); viv(usuarios,'depto','usuarios'); }
+  else if(hoja==='espacios'){ viv(activos,'ubicacion','activos'); viv(mobiliario,'ubicacion','mobiliario'); viv(personas,'espacioResponsable','personas'); }
+  else if(hoja==='personas'){ viv(activos,'asignado','activos'); viv(espacios,'responsableNombre','espacios'); viv(departamentos,'responsable','departamentos'); }
+  return c;
+}
 async function _f7EnUso(hoja, codigo, nombre){
-  if(!session || session.rol!=='admin') return false;
+  if(!session || session.rol!=='admin'){ // sin permiso de consultar al servidor: se avisa con lo que hay en pantalla ANTES de ocultar la fila (el servidor lo vuelve a comprobar)
+    const c=_f7ConteoLocal(hoja,nombre), t=_f7Resumen(c);
+    if(t){ await _f7Confirmar('No se puede eliminar «'+nombre+'»','Lo usan '+t+'. Pide al administrador que los reasigne a otro valor y vuelve a intentar.','Entendido'); return true; }
+    return false;
+  }
   const d=await _f7Dependencias(hoja,codigo);
   if(d.ok && Number(d.total)>0){
     await _f7Confirmar('No se puede eliminar «'+nombre+'»','Lo usan '+_f7Resumen(d)+'. Reasigna esos registros a otro valor y vuelve a intentar.','Entendido');
@@ -11595,7 +11632,22 @@ async function dividirLoteMobiliario(codigo){
     };
     let _lista = [codigo, ...nuevos].join(', ');
     if(_lista.length > 220) _lista = [codigo, ...nuevos].slice(0,12).join(', ')+' … ('+(nuevos.length+1)+' registros)';
-    const resMov = await apiPostAsync('mobiliario','movimiento_mob',{codigo, tipo:'salida', cantidad:n-1, motivo:'Dividido en registros individuales: '+_lista},60000);
+    // La salida lleva un _opId FIJO: repetirla nunca baja el lote dos veces. Solo se anulan los registros nuevos con un rechazo EXPLÍCITO del servidor.
+    const motivoSalida = 'Dividido en registros individuales: '+_lista;
+    const opSalida = {codigo, tipo:'salida', cantidad:n-1, motivo:motivoSalida};
+    const opIdSalida = _generarOpId();
+    const envS = await _movPost(opSalida, opIdSalida); // repite UNA vez con el mismo _opId si no hubo respuesta
+    let resMov = envS.res;
+    if(envS.incierto){
+      // Sin confirmación: se mira el libro de movimientos por si la salida sí quedó registrada. Si no se puede confirmar, NO se anula nada.
+      const hay = await _movBuscar(codigo,'salida',motivoSalida);
+      if(hay===true) resMov = {ok:true};
+      else{
+        await _mobRecargar(); renderMobiliario();
+        showToast('⚠ No se pudo confirmar la división; revisa Movimientos de '+codigo+' antes de reintentar. Los registros nuevos ('+nuevos.join(', ')+') NO se anularon.','error');
+        return;
+      }
+    }
     if(!resMov || resMov.ok===false){
       await _anular(); await _mobRecargar(); renderMobiliario();
       showToast('⚠ No se pudo dividir el lote: '+_textoErr(resMov,'sin respuesta')+' Se anularon los registros nuevos; el lote '+codigo+' quedó como estaba.','error');
@@ -11608,15 +11660,18 @@ async function dividirLoteMobiliario(codigo){
       fecha:ts(), usuario:session.nombre, color:'blue'}];
     const res2 = await apiPostAsync('mobiliario','update',{...orig, cantidad:1, historial},60000);
     if(!res2 || res2.ok===false){
-      // la salida ya se registró: se devuelve con una entrada para que el lote conserve sus unidades
-      await apiPostAsync('mobiliario','movimiento_mob',{codigo, tipo:'entrada', cantidad:n-1, motivo:'Se revierte la división del lote '+codigo+' (no se completó)'},60000);
-      for(const c of nuevos){
-        const r = mobiliario.find(x=>x.codigo===c); if(!r) continue;
-        const h = [...parseHist(r.historial), {tipo:'Eliminación lógica', desc:'Anulado: la división del lote '+codigo+' no se completó', fecha:ts(), usuario:session.nombre, color:'red'}];
-        await apiPostAsync('mobiliario','update',{...r, estado:'eliminado', historial:h},60000);
-      }
+      // la salida ya se registró: se devuelve con una entrada (con su propio _opId fijo, repetido una vez si no hay respuesta) para que el lote conserve sus unidades
+      const motivoRev = 'Se revierte la división del lote '+codigo+' (no se completó)';
+      const envE = await _movPost({codigo, tipo:'entrada', cantidad:n-1, motivo:motivoRev}, _generarOpId());
+      let revOk = !envE.incierto && envE.res && envE.res.ok!==false;
+      if(envE.incierto){ const hayE = await _movBuscar(codigo,'entrada',motivoRev); revOk = hayE===true; }
       await _mobRecargar(); renderMobiliario();
-      showToast('⚠ No se pudo actualizar el lote original; se anularon los registros nuevos. Nada cambió.','error');
+      if(!revOk){
+        showToast('⚠ La división quedó a medias: el lote '+codigo+' registró la salida de '+(n-1)+' unidades y la devolución NO se pudo confirmar. Los registros nuevos ('+nuevos.join(', ')+') se conservaron para no perder unidades. Revisa Movimientos de '+codigo+' y corrígelo con un movimiento antes de seguir.','error');
+        return;
+      }
+      await _anular(); await _mobRecargar(); renderMobiliario();
+      showToast('⚠ No se pudo actualizar el lote original; se devolvieron sus unidades y se anularon los registros nuevos. Revisa Movimientos de '+codigo+': deben verse la salida y su devolución.','error');
       return;
     }
     await _mobRecargar();
