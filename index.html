@@ -5006,7 +5006,7 @@ function renderTicketHistorial(t){
       <div style="flex:1">
         <div style="font-size:12px;font-weight:700;color:#1B3A6B">${_escHtml(h.tipo||'Evento')}</div>
         <div style="font-size:11px;color:var(--text2);margin-top:2px;white-space:pre-wrap">${_escHtml(h.desc||'')}</div>
-        <div style="font-size:10px;color:var(--text3);margin-top:3px">${_escHtml(fmtFechaPa(h.fecha,true))}${_escHtml(h.usuario?' · '+sanitizeHTML(h.usuario):'')}</div>
+        <div style="font-size:10px;color:var(--text3);margin-top:3px">${_escHtml(fmtFechaPa(h.fecha,true))}${_escHtml(h.usuario?' · '+h.usuario:'')}</div>
       </div>
     </div>`;
   }).join('') : '<div style="font-size:12px;color:var(--text3);padding:8px 0">Sin eventos registrados todavía.</div>';
@@ -5214,8 +5214,8 @@ function _renderGaleriaFotosAdmin(fotosRaw){
     return `<div style="display:flex;align-items:center;gap:8px;background:var(--blue-l);border-left:3px solid var(--navy);border-radius:6px;padding:6px 10px;font-size:11px;color:var(--navy);">
       <div style="flex:1;min-width:0">
         ${bloqueada?'🔒 ':'📷 '}<a href="${_escHtml(_safeUrl(f.url))}" target="_blank" style="color:var(--navy);font-weight:600">Ver foto ↗</a>
-        ${_escHtml(f.nota?' — '+sanitizeHTML(f.nota):'')}
-        <div style="font-size:10px;color:var(--text3);margin-top:2px">${_escHtml(fmtFechaPa(f.fecha,true))}${_escHtml(f.usuario?' · '+sanitizeHTML(f.usuario):'')}${_escHtml(f.estado?' · '+sanitizeHTML(f.estado):'')}</div>
+        ${_escHtml(f.nota?' — '+f.nota:'')}
+        <div style="font-size:10px;color:var(--text3);margin-top:2px">${_escHtml(fmtFechaPa(f.fecha,true))}${_escHtml(f.usuario?' · '+f.usuario:'')}${_escHtml(f.estado?' · '+f.estado:'')}</div>
       </div>
       ${(!readOnly && !bloqueada && session && session.rol==='admin')?`<button type="button" class="btn" onclick="quitarFotoTicketAdmin(${i})" style="padding:4px 8px;font-size:11px;white-space:nowrap;">🗑</button>`:''}
     </div>`;
@@ -5298,7 +5298,7 @@ function _renderGaleriaFotosMant(){
     <div style="display:flex;align-items:center;gap:8px;background:#FFF9EC;border-left:3px solid #B8960C;border-radius:6px;padding:6px 10px;font-size:11px;color:#7A5C0A;">
       <div style="flex:1;min-width:0">
         📷 <a href="${_escHtml(_safeUrl(f.url))}" target="_blank" style="color:#7A5C0A;font-weight:600">Ver foto ↗</a>
-        ${_escHtml(f.nota?' — '+sanitizeHTML(f.nota):'')}
+        ${_escHtml(f.nota?' — '+f.nota:'')}
       </div>
       <button type="button" class="btn" onclick="quitarFotoMantenimiento(${i})" style="padding:4px 8px;font-size:11px;white-space:nowrap;">🗑</button>
     </div>`).join('') : '<div style="font-size:11px;color:var(--text3);">Sin fotos todavía.</div>';
@@ -5463,11 +5463,12 @@ function _pendMarcar(e, estado){ e.estado=estado; e.registros.forEach(r=>{ r._es
 //             alConfirmar:async(res,e)}
 function guardarOptimista(hoja, registro, op){
   op = op||{};
-  if(op.fvClave) _g6Borrar(op.fvClave); // R4b (G6): se envió: el borrador del formulario ya no hace falta
+  // R4b (G6): el borrador NO se borra al encolar sino cuando el servidor confirma (si rechaza, sigue disponible). Aquí solo se detiene su guardado automático.
+  let _g6k=null; if(op.fvClave){ try{ clearTimeout(_g6Tm[op.fvClave]); _g6Tm[op.fvClave]=0; }catch(e){} _g6k={f:op.fvClave,c:_g6Cod[op.fvClave]}; }
   const regs = op.registros || [registro];
   const key = op.key || ('g'+Date.now().toString(36)+(++_pendSeq));
   const e = {key, hoja, registro:regs[0], registros:regs, op, estado:'guardando', enviando:false,
-             prep:false, payload:null, opId:_generarOpId(), ultimoError:''};
+             prep:false, payload:null, opId:_generarOpId(), ultimoError:'', g6:_g6k};
   _pend.set(key, e);
   _pendMarcar(e,'guardando');
   _pendBarra();
@@ -5529,6 +5530,7 @@ async function _enviarPend(e){
   e.registros.forEach(r=>{ delete r._estadoGuardado; delete r._pendKey; });
   if(e.registros.length===1) _r3AplicarVersion(e.registros[0], res); // R3: versión nueva del servidor
   e.estado = 'ok';
+  if(e.g6){ try{ _g6Quitar(e.g6.f,e.g6.c); }catch(err){} } // R4b (G6): confirmado por el servidor: el borrador ya no hace falta
   _pendBarra();
   try{ if(e.op.alConfirmar) await e.op.alConfirmar(res,e); }
   catch(err){ showToast('⚠ Se guardó, pero falló un paso posterior: '+((err&&err.message)||'desconocido'),'error'); }
@@ -5882,7 +5884,7 @@ function openDelete(type,id){
 // o: {reg, hoja, titulo, texto, evento?, payload?(reg), render(), alSalir?(), alOk?()}
 async function _g7Eliminar(o){
   const reg=o.reg; if(!reg) return false;
-  const ok=await _g7PedirCodigo({titulo:o.titulo||'Eliminar registro',texto:o.texto||'',codigo:reg.codigo,boton:'Eliminar'});
+  const ok=await _g7PedirCodigo({titulo:o.titulo||'Eliminar registro',texto:o.texto||'',codigo:reg.codigo,nombre:reg.nombre,boton:'Eliminar'});
   if(!ok) return false;
   const copia=(r)=>{ const c={...r}; ['historial','instalaciones'].forEach(k=>{ if(Array.isArray(c[k])) c[k]=c[k].slice(); }); return c; };
   const base=copia(reg), estPrev=reg.estado, histPrev=reg.historial;
@@ -5892,9 +5894,9 @@ async function _g7Eliminar(o){
   const cuerpo=()=>{ const p=o.payload?o.payload(reg):reg; return p; };
   closeModals(); o.render(); if(o.alSalir) o.alSalir();
   _g7Diferir({
-    rotulo:'Eliminado '+reg.codigo,
+    rotulo:'Eliminado '+(reg.codigo||reg.nombre||'registro'),
     revertir:()=>{ reg.estado=estPrev; reg.historial=histPrev; delete reg._estadoGuardado; o.render(); },
-    enviar:async()=>{ delete reg._estadoGuardado; await _guardarConfirmado(o.hoja,'update',cuerpo(),{base}); },
+    enviar:async()=>{ delete reg._estadoGuardado; await _guardarConfirmado(o.hoja,'update',cuerpo(),{base,keepalive:true}); },
     keepalive:()=>{ const p={...cuerpo()}; delete p._pendKey; delete p._estadoGuardado; apiPostAsync(o.hoja,'update',p,0,{keepalive:true}); },
     alOk:()=>{ if(o.alOk) o.alOk(); }
   });
@@ -9256,7 +9258,7 @@ function _g7PedirCodigo(o){
     box.style.cssText='background:#fff;color:#1a1a1a;border-radius:10px;max-width:420px;width:100%;padding:18px;box-shadow:0 10px 40px rgba(0,0,0,.4);font-size:14px;line-height:1.5';
     const h=document.createElement('div'); h.style.cssText='font-weight:700;font-size:16px;margin-bottom:8px'; h.textContent=o.titulo||'Confirmar acción';
     const p=document.createElement('div'); p.style.marginBottom='10px'; p.textContent=o.texto||'';
-    const cod=document.createElement('div'); cod.id='g7-codigo-ref'; cod.style.cssText='font-family:monospace;font-weight:700;font-size:16px;margin:6px 0;color:#991B1B'; cod.textContent=o.codigo;
+    const cod=document.createElement('div'); cod.id='g7-codigo-ref'; cod.style.cssText='font-family:monospace;font-weight:700;font-size:16px;margin:6px 0;color:#991B1B'; cod.textContent=_g7Ref(o);
     const lb=document.createElement('label'); lb.style.cssText='display:block;font-size:12px;margin-bottom:4px'; lb.setAttribute('for','g7-codigo'); lb.textContent='Para confirmar, escribe el código exacto:';
     const inp=document.createElement('input'); inp.id='g7-codigo'; inp.type='text'; inp.autocomplete='off'; inp.setAttribute('autocapitalize','characters'); inp.spellcheck=false;
     inp.style.cssText='width:100%;box-sizing:border-box;padding:9px;border:1px solid #bbb;border-radius:6px;font-size:15px;font-family:monospace';
@@ -9265,7 +9267,7 @@ function _g7PedirCodigo(o){
     const bK=document.createElement('button'); bK.type='button'; bK.id='g7-confirmar'; bK.textContent=o.boton||'Confirmar'; bK.disabled=true;
     bC.style.cssText='padding:9px 14px;border:1px solid #bbb;background:#fff;border-radius:6px;font-size:14px;cursor:pointer';
     bK.style.cssText='padding:9px 14px;border:0;background:#991B1B;color:#fff;border-radius:6px;font-size:14px;font-weight:600;cursor:pointer';
-    const igual=()=>inp.value.trim().toUpperCase()===String(o.codigo).trim().toUpperCase();
+    const igual=()=>inp.value.trim().toUpperCase()===_g7Ref(o).toUpperCase();
     const fin=(v)=>{ document.removeEventListener('keydown',tecla,true); ov.remove(); try{ if(prev&&prev.focus) prev.focus(); }catch(e){} resolve(v); };
     const tecla=(e)=>{ if(e.key==='Escape'){ e.stopPropagation(); e.preventDefault(); fin(false); } };
     inp.addEventListener('input',()=>{ const ok=igual(); bK.disabled=!ok; bK.style.opacity=ok?'1':'.5'; });
@@ -9318,7 +9320,15 @@ function _g7Vaciar(){
   }catch(e){}
 }
 async function _g7EnviarYa(){ const its=[..._g7Pend.values()]; for(const it of its) await _g7Enviar(it); } // cerrar sesión: se espera la respuesta de lo que esté en espera
-function _g7Soltar(){ try{ _g7Pend.forEach(it=>{ clearTimeout(it.tm); clearInterval(it.iv); try{ it.fila.remove(); }catch(e){} }); _g7Pend.clear(); }catch(e){} } // sesión expirada: no hay con qué enviar
+function _g7Soltar(){ // sesión vencida: no hay con qué enviar. Lo que estaba en espera NO se pierde en silencio: vuelve a mostrarse y se avisa
+  try{
+    const perdidas=[];
+    _g7Pend.forEach(it=>{ clearTimeout(it.tm); clearInterval(it.iv); try{ it.fila.remove(); }catch(e){} try{ it.o.revertir(); }catch(e){} perdidas.push(String(it.o.rotulo||'').replace(/^Eliminado\s+/,'')||'un registro'); });
+    _g7Pend.clear();
+    if(perdidas.length) showToast('⚠ La eliminación de '+perdidas.join(', ')+' no se envió porque la sesión venció; vuelve a eliminarla al entrar.','error');
+  }catch(e){}
+}
+function _g7Ref(o){ const c=(o&&o.codigo!=null)?String(o.codigo).trim():''; return c||String((o&&o.nombre)||'').trim()||'ELIMINAR'; } // lo que se escribe para confirmar: el código; sin código, el nombre (nunca «undefined»)
 /* ═══════════════ R4b fase 2 (sw v4.8) · F4 movimientos de mobiliario · F7 cascada ═══════════════ */
 function _movRefrescar(codigo){ // F4 web: lista, detalle abierto y formulario de edición abierto
   try{ renderMobiliario(); renderDash(); }catch(e){}
@@ -9591,7 +9601,7 @@ async function _guardarConfirmado(sheet, action, obj, opts){
   const ab = (action==='update' && obj && obj.codigo && _R3_HOJAS.includes(sheet)) ? _r3Abierto[sheet+':'+obj.codigo] : null;
   if(ab && obj._version===undefined && ab.version!==undefined) obj._version = ab.version;
   if(!_isOnline) return apiPost(sheet, action, obj);
-  const res = await apiPostAsync(sheet, action, obj);
+  const res = await apiPostAsync(sheet, action, obj, 60000, (opts&&opts.keepalive)?{keepalive:true}:undefined);
   if(res && res.error==='VALIDACION' && fvServidorPorHoja(sheet, res.campos)) throw new Error(_MSG_ERR_SERVIDOR.VALIDACION);
   if(res && res.error==='CONFLICTO'){
     // R3: se abre la ventana de conflicto (guardar mis cambios sobre la versión nueva / descartar); la lista no se toca

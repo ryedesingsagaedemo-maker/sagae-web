@@ -2190,7 +2190,7 @@ function _g7PedirCodigo(o){
     box.style.cssText='background:#fff;color:#1a1a1a;border-radius:10px;max-width:420px;width:100%;padding:18px;box-shadow:0 10px 40px rgba(0,0,0,.4);font-size:14px;line-height:1.5';
     const h=document.createElement('div'); h.style.cssText='font-weight:700;font-size:16px;margin-bottom:8px'; h.textContent=o.titulo||'Confirmar acción';
     const p=document.createElement('div'); p.style.marginBottom='10px'; p.textContent=o.texto||'';
-    const cod=document.createElement('div'); cod.id='g7-codigo-ref'; cod.style.cssText='font-family:monospace;font-weight:700;font-size:16px;margin:6px 0;color:#991B1B'; cod.textContent=o.codigo;
+    const cod=document.createElement('div'); cod.id='g7-codigo-ref'; cod.style.cssText='font-family:monospace;font-weight:700;font-size:16px;margin:6px 0;color:#991B1B'; cod.textContent=_g7Ref(o);
     const lb=document.createElement('label'); lb.style.cssText='display:block;font-size:12px;margin-bottom:4px'; lb.setAttribute('for','g7-codigo'); lb.textContent='Para confirmar, escribe el código exacto:';
     const inp=document.createElement('input'); inp.id='g7-codigo'; inp.type='text'; inp.autocomplete='off'; inp.setAttribute('autocapitalize','characters'); inp.spellcheck=false;
     inp.style.cssText='width:100%;box-sizing:border-box;padding:9px;border:1px solid #bbb;border-radius:6px;font-size:15px;font-family:monospace';
@@ -2199,7 +2199,7 @@ function _g7PedirCodigo(o){
     const bK=document.createElement('button'); bK.type='button'; bK.id='g7-confirmar'; bK.textContent=o.boton||'Confirmar'; bK.disabled=true;
     bC.style.cssText='padding:9px 14px;border:1px solid #bbb;background:#fff;border-radius:6px;font-size:14px;cursor:pointer';
     bK.style.cssText='padding:9px 14px;border:0;background:#991B1B;color:#fff;border-radius:6px;font-size:14px;font-weight:600;cursor:pointer';
-    const igual=()=>inp.value.trim().toUpperCase()===String(o.codigo).trim().toUpperCase();
+    const igual=()=>inp.value.trim().toUpperCase()===_g7Ref(o).toUpperCase();
     const fin=(v)=>{ document.removeEventListener('keydown',tecla,true); ov.remove(); try{ if(prev&&prev.focus) prev.focus(); }catch(e){} resolve(v); };
     const tecla=(e)=>{ if(e.key==='Escape'){ e.stopPropagation(); e.preventDefault(); fin(false); } };
     inp.addEventListener('input',()=>{ const ok=igual(); bK.disabled=!ok; bK.style.opacity=ok?'1':'.5'; });
@@ -2252,7 +2252,15 @@ function _g7Vaciar(){
   }catch(e){}
 }
 async function _g7EnviarYa(){ const its=[..._g7Pend.values()]; for(const it of its) await _g7Enviar(it); } // cerrar sesión: se espera la respuesta de lo que esté en espera
-function _g7Soltar(){ try{ _g7Pend.forEach(it=>{ clearTimeout(it.tm); clearInterval(it.iv); try{ it.fila.remove(); }catch(e){} }); _g7Pend.clear(); }catch(e){} } // sesión expirada: no hay con qué enviar
+function _g7Soltar(){ // sesión vencida: no hay con qué enviar. Lo que estaba en espera NO se pierde en silencio: vuelve a mostrarse y se avisa
+  try{
+    const perdidas=[];
+    _g7Pend.forEach(it=>{ clearTimeout(it.tm); clearInterval(it.iv); try{ it.fila.remove(); }catch(e){} try{ it.o.revertir(); }catch(e){} perdidas.push(String(it.o.rotulo||'').replace(/^Eliminado\s+/,'')||'un registro'); });
+    _g7Pend.clear();
+    if(perdidas.length) showToast('⚠ La eliminación de '+perdidas.join(', ')+' no se envió porque la sesión venció; vuelve a eliminarla al entrar.','error');
+  }catch(e){}
+}
+function _g7Ref(o){ const c=(o&&o.codigo!=null)?String(o.codigo).trim():''; return c||String((o&&o.nombre)||'').trim()||'ELIMINAR'; } // lo que se escribe para confirmar: el código; sin código, el nombre (nunca «undefined»)
 /* ═══════════════ R4b fase 2 (sw v4.8) · F4 movimientos de mobiliario · F7 cascada ═══════════════ */
 function _movRefrescar(codigo){ // F4 móvil: vuelve a dibujar la ficha abierta
   try{ if(mobiliarioDetalle && mobiliarioDetalle.codigo===codigo && document.getElementById('ticket-sheet').classList.contains('open')) openMobiliarioDetalle(codigo); }catch(e){}
@@ -3283,7 +3291,7 @@ function _histSheetHTML(t, cargando, fallo){
         +'<div class="hist-dot '+( _escHtml(h.color||"navy"))+'" style="background:'+_escHtml(dotColor)+'"></div>'
         +'<div style="flex:1"><div class="hist-tipo" style="color:'+_escHtml(dotColor)+';font-weight:700">'+_escHtml(h.tipo||'')+'</div>'
         +'<div class="hist-desc" style="color:#374151;margin-top:2px">'+_escHtml(h.desc||'')+'</div>'
-        +'<div class="hist-ts" style="color:#6B7280;margin-top:3px">'+_escHtml(fmtFechaPa(h.fecha,true))+(_escHtml(h.usuario?' · '+sanitizeHTML(h.usuario):''))+'</div></div>'
+        +'<div class="hist-ts" style="color:#6B7280;margin-top:3px">'+_escHtml(fmtFechaPa(h.fecha,true))+(_escHtml(h.usuario?' · '+h.usuario:''))+'</div></div>'
         +'</div>';
     }).join("")||'<div style="font-size:12px;color:var(--text3)">Sin historial registrado</div>'}
   `;
@@ -3360,8 +3368,8 @@ function _renderGaleriaFotosMobile(fotosRaw, readOnly){
     return `<div style="display:flex;align-items:center;gap:8px;background:#EFF6FF;border-left:3px solid #1B3A6B;border-radius:8px;padding:8px 10px;font-size:12px;color:#1B3A6B;">
       <div style="flex:1;min-width:0">
         ${bloqueada?'🔒 ':'📷 '}<a href="${_escHtml(_safeUrl(f.url))}" target="_blank" style="color:#1B3A6B;font-weight:600">Ver foto ↗</a>
-        ${_escHtml(f.nota?' — '+sanitizeHTML(f.nota):'')}
-        <div style="font-size:10px;color:#666;margin-top:2px">${_escHtml(fmtFechaPa(f.fecha,true))}${_escHtml(f.usuario?' · '+sanitizeHTML(f.usuario):'')}</div>
+        ${_escHtml(f.nota?' — '+f.nota:'')}
+        <div style="font-size:10px;color:#666;margin-top:2px">${_escHtml(fmtFechaPa(f.fecha,true))}${_escHtml(f.usuario?' · '+f.usuario:'')}</div>
       </div>
       ${(!readOnly && !bloqueada && session && session.rol==='admin')?`<button type="button" class="btn-secondary" onclick="quitarFotoTicketMobile(${i})" style="padding:4px 8px;font-size:12px;width:auto;flex:none;">🗑</button>`:''}
     </div>`;
@@ -3385,7 +3393,7 @@ function _renderGaleriaFotosMant(){
     <div style="display:flex;align-items:center;gap:8px;background:#FFF3D6;border-left:3px solid #B8960C;border-radius:8px;padding:8px 10px;font-size:12px;color:#7A5C0A;">
       <div style="flex:1;min-width:0">
         📷 <a href="${_escHtml(_safeUrl(f.url))}" target="_blank" style="color:#7A5C0A;font-weight:600">Ver foto ↗</a>
-        ${_escHtml(f.nota?' — '+sanitizeHTML(f.nota):'')}
+        ${_escHtml(f.nota?' — '+f.nota:'')}
       </div>
       <button type="button" class="btn-secondary" onclick="quitarFotoMantenimientoMobile(${i})" style="padding:4px 8px;font-size:12px;width:auto;flex:none;">🗑</button>
     </div>`).join('') : '<div style="font-size:11px;color:#666;">Sin fotos todavía.</div>';
