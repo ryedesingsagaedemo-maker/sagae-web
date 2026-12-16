@@ -3223,7 +3223,7 @@ async function apiPostAsync(sheet, action, payload, timeoutMs=60000, opts){
     body: JSON.stringify({sheet, action, payload: securePayload}),
     keepalive: !!(opts && opts.keepalive) // R4b (G7): al cerrar la página el navegador termina el envío
   }).catch(()=>{});
-  if(opts && opts.keepalive) return {ok:true, _keepalive:true}; // sin sondeo: la página se está cerrando
+  if(opts && opts.keepalive && !(timeoutMs>0)) return {ok:true, _keepalive:true}; // sin sondeo (timeoutMs 0): la página se está cerrando. Con timeoutMs>0 el envío sigue sobreviviendo al cierre (keepalive) y SÍ se espera el resultado
 
   // Espera inicial: el servidor necesita al menos ~1s para procesar.
   // Sondear antes solo genera ejecuciones que devuelven "pending".
