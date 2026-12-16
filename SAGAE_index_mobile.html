@@ -4638,7 +4638,7 @@ window.addEventListener("offline",()=>{
   setSyncStatus(false);
 });
 if("serviceWorker" in navigator){
-  navigator.serviceWorker.register("sw.js?v=4.8").then(reg=>{
+  navigator.serviceWorker.register("sw.js?v=4.9").then(reg=>{
     console.log("[SAGAE] SW registrado v4.5:", reg.scope);
     reg.addEventListener("updatefound", ()=>{
       const newWorker = reg.installing;
