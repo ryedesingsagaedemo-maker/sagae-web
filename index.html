@@ -3889,7 +3889,7 @@ async function doLogout(){
   if(session && session.token){
     apiPostAsync(null,'cerrar_sesion',{_sessionToken:session.token}).catch(()=>{});
   }
-  audit('LOGOUT','Sistema','—','Cierre de sesión');session=null;_limpiarLecturas();activoActual=null;
+  audit('LOGOUT','Sistema','—','Cierre de sesión');session=null;_limpiarLecturas();_2faPendiente=null;_enr2fa=null;_limpiarImportUsuarios_();activoActual=null;
   clearTimeout(_inactivityTimer);
   document.getElementById('app-screen').classList.remove('visible');document.getElementById('login-screen').style.display='flex';
   detenerPolling();
@@ -4063,7 +4063,7 @@ async function saveUsuario(){
     if(idx>=0){u.fechaCreacion=usuarios[idx].fechaCreacion;u.ultimoAcceso=usuarios[idx].ultimoAcceso;usuarios[idx]={...usuarios[idx],...u,passHash:usuarios[idx].passHash};delete usuarios[idx].passwordPlano;}
     try{await _guardarConfirmado('usuarios','update',u);}catch(e){usuarios=_usrAntes;alert('No se pudo guardar el usuario: '+e.message);return;}audit('EDITAR','Usuario',username,`Editado por ${session.nombre}`);
   }else{
-    u.fechaCreacion=ts();u.ultimoAcceso='Nunca';usuarios.push(u);
+    u.fechaCreacion=ts();u.ultimoAcceso='Nunca';{const {passwordPlano:_pp,...uMem}=u;usuarios.push(uMem);} // en la lista en memoria NO queda la contraseña en claro: solo viaja en el envío (u)
     try{await _guardarConfirmado('usuarios','insert',u);}catch(e){usuarios=_usrAntes;alert('No se pudo crear el usuario: '+e.message);return;}audit('CREAR','Usuario',username,`Creado por ${session.nombre}. Rol: ${u.rol}`);
   }
   closeModals();renderUsuarios();
@@ -4350,6 +4350,7 @@ async function enr2faConfirmar(){
   }
 }
 function enr2faSalir(){
+  _enr2fa=null; // el secreto del 2FA no queda en memoria al abandonar el enrolamiento
   try{ if(session&&session.token) apiPostAsync(null,'cerrar_sesion',{_sessionToken:session.token}).catch(()=>{}); }catch(e){}
   setTimeout(()=>location.reload(),300);
 }
@@ -9964,7 +9965,12 @@ function abrirModalImportarUsuarios(){
   window._importUsuariosData=[];
 }
 
+function _limpiarImportUsuarios_(){ // no dejar contraseñas en claro en memoria: vacía los registros y el arreglo global
+  try{ (window._importUsuariosData||[]).forEach(r=>{ if(r) delete r.passwordPlano; }); }catch(e){}
+  window._importUsuariosData=[];
+}
 function cerrarImportarUsuarios(){
+  _limpiarImportUsuarios_();
   document.getElementById('mod-importar-usuarios').classList.remove('open');
 }
 
@@ -10078,9 +10084,10 @@ async function ejecutarImportarUsuarios(){
     // Verificar si ya existe
     if(usuarios.find(u=>u.username===r.username)){ fail++; if(!primerError) primerError='el usuario ya existe'; continue; }
     const res = await apiPostAsync('usuarios','insert',r);
-    if(res && res.ok){ usuarios.push(r); ok++; }
+    if(res && res.ok){ const {passwordPlano:_pp,...rMem}=r; usuarios.push(rMem); ok++; }
     else { fail++; _impRech.push({nombre:r.nombre||r.username, motivo:_impMotivo(res)}); if(!primerError) primerError = _impMotivo(res); }
   }
+  _limpiarImportUsuarios_(); btn.disabled=true; // terminó (con o sin fallas): ya no se guardan las contraseñas del archivo
   audit('CREAR','Usuarios','MASIVO',`Importación masiva: ${ok} usuarios importados`);
   document.getElementById('import-usuarios-status').textContent=
     `✅ ${ok} usuarios importados${fail?` | ${fail} fallaron (${primerError})`:''}`;
