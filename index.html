@@ -4531,11 +4531,11 @@ let _eaEstadoOriginal = null;
 // F6: un activo en descarte solo lo saca el administrador, con motivo (el servidor lo vuelve a comprobar)
 function _eaActualizarDescarte(){
   const sel=document.getElementById('ea-estado'); if(!sel) return;
-  const enDescarte = _eaEstadoOriginal==='descarte';
+  const enDescarte = _eaEstadoOriginal==='descarte' || _eaEstadoOriginal==='eliminado'; // v15: restaurar un eliminado sigue la misma regla
   const admin = !!(session && session.rol==='admin');
   ['activo','disponible','mantenimiento'].forEach(v=>{ const op=sel.querySelector('option[value="'+v+'"]'); if(op){ op.hidden=enDescarte&&!admin; op.disabled=enDescarte&&!admin; } });
   const wrap=document.getElementById('ea-descarte-wrap'), nota=document.getElementById('ea-descarte-nota'), mw=document.getElementById('ea-descarte-motivo-wrap');
-  const pideMotivo = enDescarte && admin && sel.value!=='descarte';
+  const pideMotivo = enDescarte && admin && sel.value!==_eaEstadoOriginal;
   if(nota) nota.style.display = (enDescarte&&!admin) ? 'block' : 'none';
   if(mw) mw.style.display = pideMotivo ? 'block' : 'none';
   if(wrap) wrap.style.display = ((enDescarte&&!admin)||pideMotivo) ? 'block' : 'none';
@@ -4705,7 +4705,7 @@ async function saveActivo(){
     if(a._estadoGuardado){showToast('Este activo tiene un guardado pendiente. Espera la confirmación o usa «Reintentar» en su fila.','');return;}
     // F6: salir de descarte = solo admin y con motivo (3 a 300)
     let _motEst='';
-    if((a.estado||'')==='descarte' && document.getElementById('ea-estado').value!=='descarte'){
+    if(((a.estado||'')==='descarte'||(a.estado||'')==='eliminado') && document.getElementById('ea-estado').value!==(a.estado||'')){
       if(session.rol!=='admin'){ showToast('Solo el administrador puede sacar un activo de descarte.','error'); return; }
       _motEst=document.getElementById('ea-motivo-estado').value.trim();
       if(_motEst.length<3||_motEst.length>300){ _eaActualizarDescarte(); _fvMarcar('ea-motivo-estado','Indica el motivo de la salida de descarte (de 3 a 300 caracteres).'); showToast('Falta el motivo de la salida de descarte.','error'); document.getElementById('ea-motivo-estado').focus(); return; }
@@ -9431,7 +9431,7 @@ async function _movEnviar(m, op, saldoNuevo, saldoAntes){
   _r3AplicarVersion(m,res);
   try{ const ab=_r3Abierto['mobiliario:'+m.codigo]; if(ab){ ab.version=m._version; ab.base={...ab.base,cantidad:m.cantidad,_version:m._version}; } }catch(e){}
   _movRefrescar(m.codigo);
-  showToast('✅ Movimiento registrado en '+m.codigo+': saldo '+m.cantidad,'success');
+  showToast('✅ Movimiento registrado en '+m.codigo+': saldo '+m.cantidad+(res.completado?' (se completó un registro que había quedado a medias)':''),'success');
 }
 
 /* ── F7: renombrar con cascada (solo administrador) y eliminar en uso ── */
@@ -9544,6 +9544,7 @@ const _MSG_ERR_SERVIDOR={
   STOCK_INSUFICIENTE:'No hay unidades suficientes para esa salida. Revisa el saldo y registra una cantidad menor.',
   SIN_CAMBIO:'El conteo que escribiste es igual al saldo actual: no hay nada que cambiar. Revisa la cantidad.',
   CANTIDAD_POR_MOVIMIENTO:'La cantidad no se cambia al editar el mueble. Usa «Registrar movimiento» para entradas, salidas o ajustes.',
+  INCONSISTENTE:'El saldo del mueble no coincide con el libro de movimientos. Avisa al administrador; no se cambió nada.',
   TRANSICION_NO_PERMITIDA:'Ese cambio de estado no está permitido para tu rol. Pide al administrador que lo haga.',
   MOTIVO_REQUERIDO:'Falta el motivo (mínimo 3 caracteres). Escríbelo e intenta de nuevo.',
   DEPENDENCIAS:'Otros registros usan este nombre. Confirma la actualización en cascada o pide al administrador que lo revise.',
