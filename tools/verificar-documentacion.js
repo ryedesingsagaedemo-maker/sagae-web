@@ -40,7 +40,7 @@ function metaVersion(html, nombre) {
 function hostDe(url) { try { return new URL(url).hostname.toLowerCase(); } catch (e) { return null; } }
 
 function archivosSitio(raiz) {
-  return fs.readdirSync(raiz).filter(f => /\.(html|js)$/.test(f) && (f.endsWith('.html') || f === 'sw.js' || f === 'config.js'));
+  return fs.readdirSync(raiz).filter(f => /\.(html|js)$/.test(f) && (f.endsWith('.html') || f === 'sw.js' || f === 'config.js' || f === 'portal.js'));
 }
 
 /* Hosts externos USADOS por el codigo (no enlaces <a>, no placeholders). */
@@ -179,7 +179,7 @@ function verificar(raiz, opciones) {
   const t = docs['terminos-de-uso.html'];
   if (t && t.version !== null && t.version !== inv.terminosVersion)
     errores.push('La version de los terminos (' + t.version + ') no coincide con "terminosVersion" del inventario (' + inv.terminosVersion + ').');
-  for (const f of fs.readdirSync(raiz).filter(x => x.endsWith('.html'))) {
+  for (const f of fs.readdirSync(raiz).filter(x => x.endsWith('.html') || x === 'portal.js')) {
     const src = leer(path.join(raiz, f));
     const va = src.match(/AVISO_PRIVACIDAD_VERSION\s*=\s*["']([^"']+)["']/);
     if (va && aviso && aviso.version !== null && va[1] !== aviso.version)

@@ -5,7 +5,7 @@ const fs = require('fs'), path = require('path'), os = require('os');
 const { spawnSync } = require('child_process');
 const RAIZ = path.resolve(__dirname, '..');
 const VERIF = path.join(__dirname, 'verificar-documentacion.js');
-const SITIO = ['index.html', 'SAGAE_index_mobile.html', 'SAGAE_portal_reportes.html', 'sw.js', 'config.js'];
+const SITIO = ['index.html', 'SAGAE_index_mobile.html', 'SAGAE_portal_reportes.html', 'portal.js', 'sw.js', 'config.js'];
 
 const AVISO = v => '<!doctype html><html><head><meta name="sagae-version-aviso" content="' + v + '"></head><body>' +
   '<p>Usamos Google Apps Script para guardar los datos.</p><p>Usamos Google reCAPTCHA contra abusos.</p>' +
@@ -17,7 +17,7 @@ function armar() {
   const d = fs.mkdtempSync(path.join(os.tmpdir(), 'sagae-verif-'));
   for (const f of SITIO) fs.copyFileSync(path.join(RAIZ, f), path.join(d, f));
   // el portal real trae su version del aviso: usarla
-  const v = fs.readFileSync(path.join(d, 'SAGAE_portal_reportes.html'), 'utf8').match(/AVISO_PRIVACIDAD_VERSION\s*=\s*["']([^"']+)/)[1];
+  const v = fs.readFileSync(path.join(d, 'portal.js'), 'utf8').match(/AVISO_PRIVACIDAD_VERSION\s*=\s*["']([^"']+)/)[1];
   fs.writeFileSync(path.join(d, 'aviso-privacidad.html'), AVISO(v));
   fs.writeFileSync(path.join(d, 'terminos-de-uso.html'), TERM('T1'));
   fs.mkdirSync(path.join(d, 'privacidad'));
