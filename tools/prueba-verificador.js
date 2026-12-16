@@ -5,7 +5,7 @@ const fs = require('fs'), path = require('path'), os = require('os');
 const { spawnSync } = require('child_process');
 const RAIZ = path.resolve(__dirname, '..');
 const VERIF = path.join(__dirname, 'verificar-documentacion.js');
-const SITIO = ['index.html', 'SAGAE_index_mobile.html', 'SAGAE_portal_reportes.html', 'portal.js', 'sw.js', 'config.js'];
+const SITIO = ['index.html', 'SAGAE_index_mobile.html', 'SAGAE_portal_reportes.html', 'portal.js', 'app-movil.js', 'sw.js', 'config.js'];
 
 const AVISO = v => '<!doctype html><html><head><meta name="sagae-version-aviso" content="' + v + '"></head><body>' +
   '<p>Usamos Google Apps Script para guardar los datos.</p><p>Usamos Google reCAPTCHA contra abusos.</p>' +

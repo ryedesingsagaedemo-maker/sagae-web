@@ -40,7 +40,7 @@ function metaVersion(html, nombre) {
 function hostDe(url) { try { return new URL(url).hostname.toLowerCase(); } catch (e) { return null; } }
 
 function archivosSitio(raiz) {
-  return fs.readdirSync(raiz).filter(f => /\.(html|js)$/.test(f) && (f.endsWith('.html') || f === 'sw.js' || f === 'config.js' || f === 'portal.js'));
+  return fs.readdirSync(raiz).filter(f => /\.(html|js)$/.test(f) && (f.endsWith('.html') || f === 'sw.js' || f === 'config.js' || f === 'portal.js' || f === 'app-movil.js'));
 }
 
 /* Hosts externos USADOS por el codigo (no enlaces <a>, no placeholders). */
@@ -179,7 +179,7 @@ function verificar(raiz, opciones) {
   const t = docs['terminos-de-uso.html'];
   if (t && t.version !== null && t.version !== inv.terminosVersion)
     errores.push('La version de los terminos (' + t.version + ') no coincide con "terminosVersion" del inventario (' + inv.terminosVersion + ').');
-  for (const f of fs.readdirSync(raiz).filter(x => x.endsWith('.html') || x === 'portal.js')) {
+  for (const f of fs.readdirSync(raiz).filter(x => x.endsWith('.html') || x === 'portal.js' || x === 'app-movil.js')) {
     const src = leer(path.join(raiz, f));
     const va = src.match(/AVISO_PRIVACIDAD_VERSION\s*=\s*["']([^"']+)["']/);
     if (va && aviso && aviso.version !== null && va[1] !== aviso.version)
@@ -209,9 +209,10 @@ function verificar(raiz, opciones) {
   const swp = path.join(raiz, 'sw.js'), mp = path.join(raiz, 'SAGAE_index_mobile.html');
   if (fs.existsSync(swp) && fs.existsSync(mp)) {
     const sv = leer(swp).match(/CACHE_NAME\s*=\s*['"][^'"]*?-v(\d+(?:\.\d+)*)['"]/);
-    const mv = leer(mp).match(/register\(\s*["']sw\.js\?v=([\d.]+)["']/);
+    const ajs = path.join(raiz, 'app-movil.js'); // el codigo del movil vive en app-movil.js (CSP sin 'unsafe-inline')
+    const mv = (leer(mp) + (fs.existsSync(ajs) ? '\n' + leer(ajs) : '')).match(/register\(\s*["']sw\.js\?v=([\d.]+)["']/);
     if (!sv) errores.push('No encuentro CACHE_NAME con version (vX.Y) en sw.js.');
-    else if (!mv) errores.push('No encuentro register("sw.js?v=X.Y") en SAGAE_index_mobile.html.');
+    else if (!mv) errores.push('No encuentro register("sw.js?v=X.Y") en SAGAE_index_mobile.html ni en app-movil.js.');
     else if (sv[1] !== mv[1]) errores.push('Version desalineada: sw.js dice v' + sv[1] + ' y el movil registra ?v=' + mv[1] + '. Deben ser iguales.');
   }
   return { errores, avisos };

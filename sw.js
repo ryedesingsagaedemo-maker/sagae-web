@@ -1,5 +1,6 @@
 // ════════════════════════════════════════════════════════════════════
-// SAGAE — Service Worker v4.8
+// SAGAE — Service Worker v4.9
+// v4.9: CSP del movil sin 'unsafe-inline' en script-src: el codigo pasa de la pagina a app-movil.js y los manejadores onclick/onchange/oninput a delegacion de eventos (data-act). app-movil.js se guarda en cache.
 // v4.8: tanda R4b "pulido" (fase 1): borrador automatico del formulario en la sesion del navegador, confirmacion escribiendo el codigo y Deshacer 10 s al eliminar, mensajes del servidor con la accion a seguir y fechas en hora de Panama.
 // v4.7: tanda R4a "seguridad y escala": la lectura ya no lleva el token de sesion en la URL (token de lectura en memoria), listas de 50 filas con "Ver mas", busquedas con espera de 250 ms, librerias de codigos cargadas al usarse, cache de fotos, DOMPurify 3.2.7 y SheetJS 0.20.3, CSP con object-src/base-uri/form-action.
 // v4.6: activación del 2FA con mensajes claros y etiqueta con fecha.
@@ -11,8 +12,8 @@
 // v4.4: tanda R2 "datos validos": validacion en pantalla con los esquemas del servidor (mensaje bajo cada campo), reapertura de tickets con motivo, importacion con filas rechazadas.
 // v4.3: tanda R1 "sin pantalla en blanco": guardado optimista de tickets/activos/mobiliario, barra Sincronizando, esqueleto de carga, session_check pausado con la pestana oculta.
 // v4.2: pantallas del servidor v10.3 (2FA pide contrasena al desactivar/cambiar telefono; fotos sin permiso).
-const CACHE_NAME   = 'sagae-mobile-v4.8';
-const CACHE_STATIC = 'sagae-static-v4.8';
+const CACHE_NAME   = 'sagae-mobile-v4.9';
+const CACHE_STATIC = 'sagae-static-v4.9';
 
 // Recursos a cachear para funcionamiento offline
 // (Corrección histórica v1.7: antes apuntaba a index.html —panel de
@@ -130,6 +131,7 @@ const STATIC_ASSETS = [
   './logo/sagae-simbolo.png',
   './logo/sagae-simbolo-blanco.png',
   './config.js',
+  './app-movil.js',
   './vendor/purify.min.js'
 ];
 
@@ -142,7 +144,7 @@ const OPTIONAL_ASSETS = [
 
 // ── INSTALL — cachear recursos estáticos ─────────────────────────
 self.addEventListener('install', event => {
-  console.log('[SAGAE SW] Instalando v4.8...');
+  console.log('[SAGAE SW] Instalando v4.9...');
   event.waitUntil(
     caches.open(CACHE_STATIC).then(cache => {
       return cache.addAll(STATIC_ASSETS).catch(err => {
@@ -159,7 +161,7 @@ self.addEventListener('install', event => {
 
 // ── ACTIVATE — limpiar caches viejos ─────────────────────────────
 self.addEventListener('activate', event => {
-  console.log('[SAGAE SW] Activando v4.8...');
+  console.log('[SAGAE SW] Activando v4.9...');
   event.waitUntil(
     caches.keys().then(cacheNames => {
       return Promise.all(
@@ -282,4 +284,4 @@ self.addEventListener('message', event => {
   }
 });
 
-console.log('[SAGAE SW] Service Worker v4.8 cargado correctamente');
+console.log('[SAGAE SW] Service Worker v4.9 cargado correctamente');
